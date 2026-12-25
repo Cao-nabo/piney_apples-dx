@@ -1,11 +1,10 @@
 name: Sync with upstream (Toyz/piney_apples)
 
 # Opens (or updates) a pull request bringing upstream's latest commits into
-# definitive-edition. Never pushes directly to definitive-edition or main —
-# review and merge the PR yourself. If upstream's changes conflict with
-# ours, the merge step fails and no PR is created/updated for that run;
-# resolve it once by hand (fetch upstream, merge upstream/main into
-# definitive-edition locally, fix conflicts, push).
+# dx. Never pushes directly to dx or main — review and merge the PR
+# yourself. If upstream's changes conflict with ours, the merge step fails
+# and no PR is created/updated for that run; resolve it once by hand (fetch
+# upstream, merge upstream/main into dx locally, fix conflicts, push).
 
 on:
   schedule:
@@ -22,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: definitive-edition
+          ref: dx
           fetch-depth: 0
 
       - name: Configure git
@@ -56,11 +55,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          count=$(gh pr list --head sync/upstream --base definitive-edition --json number --jq length)
+          count=$(gh pr list --head sync/upstream --base dx --json number --jq length)
           if [ "$count" = "0" ]; then
-            gh pr create --base definitive-edition --head sync/upstream \
-              --title "Sync upstream changes into definitive-edition" \
-              --body "Automated: brings in Toyz/piney_apples's latest commits. Review the diff and merge if it looks right. (If this workflow failed instead of reaching this step, the merge hit a conflict — resolve it locally: fetch upstream, merge upstream/main into definitive-edition, fix conflicts, push.)"
+            gh pr create --base dx --head sync/upstream \
+              --title "Sync upstream changes into dx" \
+              --body "Automated: brings in Toyz/piney_apples's latest commits. Review the diff and merge if it looks right. (If this workflow failed instead of reaching this step, the merge hit a conflict — resolve it locally: fetch upstream, merge upstream/main into dx, fix conflicts, push.)"
           else
             echo "PR already open; the push above updated it."
           fi

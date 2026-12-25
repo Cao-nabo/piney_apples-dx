@@ -1,8 +1,8 @@
 # piney apples — Piney Applez DX
 
 **This is Piney Applez DX**, a fork of
-[Toyz/piney_apples](https://github.com/Toyz/piney_apples) with a
-definitive-edition gameplay pass on top of the original engine port:
+[Toyz/piney_apples](https://github.com/Toyz/piney_apples) with a DX
+gameplay pass on top of the original engine port:
 
 - A rebalanced late-game XP curve
 - A chain-kill bonus (escalating XP for back-to-back kills within ~8 seconds)
@@ -12,7 +12,7 @@ definitive-edition gameplay pass on top of the original engine port:
 - Groundwork for a future "golden chest" reward tied to how thoroughly you
   explore a dungeon
 
-All of it lives on the `definitive-edition` branch and is additive on top of
+All of it lives on the `dx` branch and is additive on top of
 the original engine — nothing here changes what the original project does;
 see [Toyz/piney_apples](https://github.com/Toyz/piney_apples) for that.
 This fork stays in sync with upstream automatically (see
@@ -38,7 +38,7 @@ on your computer from your own discs. Nothing from the games ships with it.
 **Note for Piney Applez DX**: this fork has no pre-built releases of its own
 yet — the instructions below describe upstream's downloads, which do **not**
 include the DX changes. To get those, build from source from the
-`definitive-edition` branch (see "Building from source" below).
+`dx` branch (see "Building from source" below).
 
 From [the Releases page](https://github.com/Toyz/piney_apples/releases), take
 the file for your system (all 64-bit):
