@@ -1,4 +1,25 @@
-# piney apples
+# piney apples — Piney Applez DX
+
+**This is Piney Applez DX**, a fork of
+[Toyz/piney_apples](https://github.com/Toyz/piney_apples) with a
+definitive-edition gameplay pass on top of the original engine port:
+
+- A rebalanced late-game XP curve
+- A chain-kill bonus (escalating XP for back-to-back kills within ~8 seconds)
+- An anti-grind-loop reduction (half XP for re-clearing a room you already
+  cleared this visit)
+- Snappier combat (faster attack recovery)
+- Groundwork for a future "golden chest" reward tied to how thoroughly you
+  explore a dungeon
+
+All of it lives on the `definitive-edition` branch and is additive on top of
+the original engine — nothing here changes what the original project does;
+see [Toyz/piney_apples](https://github.com/Toyz/piney_apples) for that.
+This fork stays in sync with upstream automatically (see
+`.github/workflows/sync-upstream.yml`), so everything below this point is
+upstream's own README, describing the base engine port.
+
+---
 
 A native port of the four .hack games for the PlayStation 2 (CyberConnect2 /
 Bandai, 2002-2003): .hack//Infection, .hack//Mutation, .hack//Outbreak and
@@ -13,6 +34,11 @@ on your computer from your own discs. Nothing from the games ships with it.
 | ![Settings: its sections listed under it in the column, each row a switch, choices or a slider](docs/images/launcher/settings.png) | ![Logs and help: the bug report and the links](docs/images/launcher/help.png) |
 
 ## Download
+
+**Note for Piney Applez DX**: this fork has no pre-built releases of its own
+yet — the instructions below describe upstream's downloads, which do **not**
+include the DX changes. To get those, build from source from the
+`definitive-edition` branch (see "Building from source" below).
 
 From [the Releases page](https://github.com/Toyz/piney_apples/releases), take
 the file for your system (all 64-bit):
