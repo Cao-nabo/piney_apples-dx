@@ -76,7 +76,7 @@ fn kite_at_level_ten() {
     let p = k.spc().unwrap();
     assert_eq!((p.base.level, p.max_hp, p.max_sp), (10, 225, 40));
     assert_eq!(p.elm[..4], [60, 50, 150, 150]);
-    assert_eq!(exp::exp_for_kill(&t, 5, 5, true), 60);
+    assert_eq!(exp::exp_for_kill(&t, 5, 5, true, 0, 100), 60);
 }
 
 #[test]

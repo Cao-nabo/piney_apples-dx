@@ -713,6 +713,11 @@ pub struct EntryCtrl {
     /// By scene index.
     pub links: Vec<Link>,
     pub objs: Vec<Obj>,
+    /// Port addition, not in the original game: how many magic portals the
+    /// party has opened in this dungeon visit (reset with this
+    /// `EntryCtrl`, i.e. on a fresh area). For a future golden-chest
+    /// feature that rewards thorough exploration of a visit.
+    pub portals_opened: u32,
 }
 
 /// What the entry control asks of the rest of the game, in call order.
@@ -2063,6 +2068,7 @@ impl EntryCtrl {
                 if c >= 65 {
                     if mc.obj.ent.ent_root != 0 {
                         bump_count(cx.save, SAVE_CIRCLES);
+                        self.portals_opened = self.portals_opened.wrapping_add(1);
                         if self.lists[Kind::Circle as usize].num == 1 {
                             cx.out.push(Out::AreaCleared);
                             match cx.game.area {

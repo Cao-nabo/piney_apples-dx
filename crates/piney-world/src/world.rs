@@ -4434,7 +4434,7 @@ fn no_active(ctrl: &piney_battle::enemy::entry::EntryCtrl, foes: &[Option<piney_
 /// magic circle of the entry control's lists belongs to that floor and
 /// block, switched on or not (`DUNGEON::SetDoor` opens a room's doors
 /// then).
-fn room_clear(
+pub(crate) fn room_clear(
     ctrl: &piney_battle::enemy::entry::EntryCtrl,
     foes: &[Option<piney_battle::enemy::ai::Enemy>],
     floor: i32,

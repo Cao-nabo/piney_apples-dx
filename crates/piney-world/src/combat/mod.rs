@@ -507,6 +507,17 @@ pub struct Combat {
     /// `ccGame`'s battle state (+0x58 `inBattle`, +0x5c `inBattleCnt`,
     /// +0x60 `inBattleDist`), which `ccThGameCtrl` keeps.
     pub battle: crate::event::talk::InBattle,
+    /// The chain-kill bonus's state (port addition, not in the original
+    /// game): see [`piney_battle::rules::exp::ChainKill`]. Reset when the
+    /// area (and so this `Combat`) is rebuilt.
+    pub chain: piney_battle::rules::exp::ChainKill,
+    /// The anti-grind-loop state (port addition, not in the original
+    /// game): see [`piney_battle::rules::exp::ClearedRooms`]. Reset when
+    /// the area (and so this `Combat`) is rebuilt — a session-scoped
+    /// guard against re-looping a room within one visit, deliberately not
+    /// persisted across visits/saves (a lighter-weight choice than a
+    /// fully save-persistent version).
+    pub cleared_rooms: piney_battle::rules::exp::ClearedRooms,
     /// `recoveryReq`: the element heals `ccThGameCtrl` hands out.
     pub recovery: crate::event::talk::RecoveryReqs<usize>,
     /// `WORLD_MAN::Enter` asked by Kite's frame.
@@ -782,6 +793,8 @@ impl Combat {
             member_items: Vec::new(),
             parody: false,
             battle: crate::event::talk::InBattle::default(),
+            chain: piney_battle::rules::exp::ChainKill::default(),
+            cleared_rooms: piney_battle::rules::exp::ClearedRooms::default(),
             recovery: crate::event::talk::RecoveryReqs::default(),
             enter: false,
             started: false,
@@ -2314,9 +2327,15 @@ impl Combat {
                 a.ch.blend = blend.fog();
             }
         }
+        let (floor, block) = (self.ctrl.floor, self.ctrl.block);
         for level in exps {
-            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count) {
+            let chain_bonus_pct = self.chain.register_kill(x.count);
+            let room_scale_pct = self.cleared_rooms.scale_pct(floor, block);
+            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, chain_bonus_pct, room_scale_pct) {
                 self.shows.push(Show::Exp(g));
+            }
+            if crate::world::room_clear(&self.ctrl, &self.foes, floor, block) {
+                self.cleared_rooms.mark_cleared(floor, block);
             }
         }
         // The party's weapon trails as their frames drew them.

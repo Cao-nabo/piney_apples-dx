@@ -63,11 +63,102 @@ impl Party {
 }
 
 /// Experience one kill gives a member: `expCalcTbl[clamp(enemy level -
-/// member level, -10, 10) + 10]`; 60% for a member out of the party.
-pub fn exp_for_kill(t: &Tables, enemy_level: i16, level: i16, in_party: bool) -> i32 {
+/// member level, -10, 10) + 10]`, raised by `chain_bonus_pct` percent (the
+/// chain-kill bonus, port addition, 0 for none), then scaled to
+/// `room_scale_pct` percent (the anti-grind-loop reduction, port
+/// addition, 100 for none; see [`ClearedRooms`]), then 60% for a member
+/// out of the party.
+pub fn exp_for_kill(
+    t: &Tables,
+    enemy_level: i16,
+    level: i16,
+    in_party: bool,
+    chain_bonus_pct: i32,
+    room_scale_pct: i32,
+) -> i32 {
     let d = (i32::from(enemy_level) - i32::from(level)).clamp(-10, 10);
     let e = i32::from(t.exp_calc[(d + 10) as usize]);
+    let e = e + cdiv(e * chain_bonus_pct, 100);
+    let e = cdiv(e * room_scale_pct, 100);
     if in_party { e } else { cdiv(e * 60, 100) }
+}
+
+/// Rooms already fully cleared once this visit (port addition, not in the
+/// original game, tracked per [`crate::combat::Combat`] so it resets with
+/// a new visit): a kill in a room already marked here gets
+/// [`ClearedRooms::REPEAT_PCT`] percent XP instead of the usual 100%, so
+/// leaving a room and coming back to a respawned wave within the same
+/// visit is no longer as efficient as fresh content. A room is marked the
+/// moment its last enemy dies (checked by the caller, e.g. via
+/// `piney_world::world::room_clear`), so the kill that finishes a room's
+/// first clear is never itself reduced.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ClearedRooms {
+    rooms: std::collections::HashSet<(i32, i32)>,
+}
+
+impl ClearedRooms {
+    /// The percent of normal XP a kill gets in a room already marked
+    /// cleared: half — still worth finishing a respawned wave, not worth
+    /// grinding on purpose.
+    pub const REPEAT_PCT: i32 = 50;
+
+    /// Was (floor, block) marked cleared before now?
+    pub fn was_cleared(&self, floor: i32, block: i32) -> bool {
+        self.rooms.contains(&(floor, block))
+    }
+
+    /// The scale to give a kill in (floor, block) right now: 100 if it is
+    /// not yet marked cleared, [`Self::REPEAT_PCT`] if it is.
+    pub fn scale_pct(&self, floor: i32, block: i32) -> i32 {
+        if self.was_cleared(floor, block) { Self::REPEAT_PCT } else { 100 }
+    }
+
+    /// Mark (floor, block) cleared, once the caller confirms its last
+    /// enemy is dead.
+    pub fn mark_cleared(&mut self, floor: i32, block: i32) {
+        self.rooms.insert((floor, block));
+    }
+}
+
+/// Back-to-back kills within [`ChainKill::WINDOW_TICKS`] of each other
+/// escalate XP (port addition, not in the original game): the 2nd kill of
+/// a chain +10%, the 3rd +20%, the 4th and on +30%. Tracked per area
+/// (reset when [`crate::combat::Combat`] is rebuilt on an area change).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ChainKill {
+    /// `ccSys.count` (session frame count) of the last kill that extended
+    /// the chain, if any.
+    pub last_tick: Option<u32>,
+    /// How many kills have chained so far; 1 is the first kill of a chain.
+    pub len: u32,
+}
+
+impl ChainKill {
+    /// Kills this many ticks apart or closer chain together: 480 (about 8
+    /// seconds at the game's 60 ticks a second).
+    pub const WINDOW_TICKS: u32 = 480;
+
+    /// The escalating bonus for a chain of this length: 0% at 1, +10% at
+    /// 2, +20% at 3, +30% at 4 and on.
+    pub fn bonus_pct(len: u32) -> i32 {
+        match len {
+            0 | 1 => 0,
+            2 => 10,
+            3 => 20,
+            _ => 30,
+        }
+    }
+
+    /// Call once a kill (not once a member's share of it): advances the
+    /// chain if `tick` is within the window of the last kill, else starts
+    /// a new chain at 1. Returns the bonus percent for this kill.
+    pub fn register_kill(&mut self, tick: u32) -> i32 {
+        let continues = self.last_tick.is_some_and(|t| tick.wrapping_sub(t) <= Self::WINDOW_TICKS);
+        self.len = if continues { self.len + 1 } else { 1 };
+        self.last_tick = Some(tick);
+        Self::bonus_pct(self.len)
+    }
 }
 
 /// One member's share of a kill.
@@ -87,7 +178,12 @@ pub struct ExpGain {
 /// record) unless dead or level 99, one out of the party (from the save)
 /// only when flagged in both `partyMemberFlag` and `partyMemberExp`. The
 /// enemy table's own `exp` is never read; levels are checked later
-/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`.
+/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`. `chain_bonus_pct` is
+/// the port's chain-kill bonus for this kill (0 for none; see
+/// [`ChainKill`]) and `room_scale_pct` its anti-grind-loop scale (100 for
+/// none; see [`ClearedRooms`]) — both applied before the party is
+/// distributed, so a benched member's 60% share is 60% of the
+/// already-adjusted amount.
 pub fn exp_distributor(
     t: &Tables,
     scene: &mut Scene,
@@ -95,6 +191,8 @@ pub fn exp_distributor(
     save: &mut SaveData,
     level: i16,
     count: u32,
+    chain_bonus_pct: i32,
+    room_scale_pct: i32,
 ) -> Vec<ExpGain> {
     let least = if t.volume.first() { 1 } else { 2 };
     let e = save.i16(SAVE_EROSION).wrapping_sub((count % 3 + least) as i16);
@@ -112,7 +210,7 @@ pub fn exp_distributor(
             if p.base.level >= 99 {
                 continue;
             }
-            let g = exp_for_kill(t, level, p.base.level, true);
+            let g = exp_for_kill(t, level, p.base.level, true, chain_bonus_pct, room_scale_pct);
             p.base.exp = p.base.exp.wrapping_add(g as i16);
             out.push(ExpGain { id: i, exp: g, in_party: true });
         } else {
@@ -124,7 +222,7 @@ pub fn exp_distributor(
             if p.base.level >= 99 {
                 continue;
             }
-            let g = exp_for_kill(t, level, p.base.level, false);
+            let g = exp_for_kill(t, level, p.base.level, false, chain_bonus_pct, room_scale_pct);
             p.base.exp = p.base.exp.wrapping_add(g as i16);
             let at = piney_data::save::by_id::spc_param(i as usize) + 0x10;
             save.set_i16(at, p.base.exp);
@@ -314,10 +412,46 @@ mod tests {
     #[test]
     fn exp_table_clamps() {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
-        assert_eq!(exp_for_kill(&t, 50, 1, true), 200);
-        assert_eq!(exp_for_kill(&t, 1, 50, true), 0);
-        assert_eq!(exp_for_kill(&t, 5, 5, true), 100);
-        assert_eq!(exp_for_kill(&t, 5, 5, false), 60);
+        assert_eq!(exp_for_kill(&t, 50, 1, true, 0, 100), 200);
+        assert_eq!(exp_for_kill(&t, 1, 50, true, 0, 100), 0);
+        assert_eq!(exp_for_kill(&t, 5, 5, true, 0, 100), 100);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, 0, 100), 60);
+    }
+
+    #[test]
+    fn chain_kill_bonus_escalates_and_resets() {
+        let mut c = ChainKill::default();
+        assert_eq!(c.register_kill(0), 0); // 1st kill of a chain: no bonus
+        assert_eq!(c.register_kill(100), 10); // within the window: 2nd
+        assert_eq!(c.register_kill(200), 20); // 3rd
+        assert_eq!(c.register_kill(300), 30); // 4th and on: capped
+        assert_eq!(c.register_kill(300 + ChainKill::WINDOW_TICKS + 1), 0); // too far apart: resets
+    }
+
+    #[test]
+    fn exp_for_kill_applies_chain_bonus() {
+        let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
+        // Same-level kill: base 100. +10% chain bonus -> 110 in party, 66 out (60% of 110).
+        assert_eq!(exp_for_kill(&t, 5, 5, true, 10, 100), 110);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, 10, 100), 66);
+    }
+
+    #[test]
+    fn exp_for_kill_applies_room_repeat_scale() {
+        let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
+        // Same-level kill: base 100. Already-cleared room (50%) -> 50; combined
+        // with a +10% chain bonus (110) scaled to 50% -> 55.
+        assert_eq!(exp_for_kill(&t, 5, 5, true, 0, ClearedRooms::REPEAT_PCT), 50);
+        assert_eq!(exp_for_kill(&t, 5, 5, true, 10, ClearedRooms::REPEAT_PCT), 55);
+    }
+
+    #[test]
+    fn cleared_rooms_tracks_and_scales() {
+        let mut c = ClearedRooms::default();
+        assert_eq!(c.scale_pct(0, 2), 100); // not cleared yet: full XP
+        c.mark_cleared(0, 2);
+        assert_eq!(c.scale_pct(0, 2), ClearedRooms::REPEAT_PCT); // a repeat: reduced
+        assert_eq!(c.scale_pct(0, 3), 100); // a different room: unaffected
     }
 
     #[test]

@@ -52,6 +52,12 @@ pub mod act {
     pub const SKILL: i16 = 17;
 }
 
+/// Port addition, not in the original game: how fast a party member's
+/// ATTACK/ATTACK2 clips play (256 is the original, unscaled speed), to
+/// match Kite's own `ATTACK_FRAME_SPD` in `kite.rs` for a consistent,
+/// snappier combat feel without new animations.
+const ATTACK_FRAME_SPD: u16 = 320;
+
 /// What a member's frame reads from the executable and the overlay: the
 /// clip names of its acts and the following's constants.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -962,6 +968,7 @@ impl Frame<'_> {
             act::WALK if self.first() => 256,
             act::RUN => fptoui(mul(F_256, mul(mul(F_1_375, s.speed_rate), sv))) as u16,
             act::WALK => fptoui(mul(F_256, mul(s.speed_rate, sv))) as u16,
+            act::ATTACK | act::ATTACK2 => ATTACK_FRAME_SPD,
             _ => 256,
         };
         let done = self.world.anim_forward(me, AnmSlot::Main, step);

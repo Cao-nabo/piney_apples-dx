@@ -52,6 +52,12 @@ const TRAJECTORY: u32 = spc_flag::TRAJECTORY;
 const RUN: u32 = flag::RUN;
 const DISP: u32 = flag::DISP;
 
+/// Port addition, not in the original game: how fast the ATTACK1/ATTACK2
+/// clips play, in the same units as [`anim_ctrl`]'s other `frame_spd`
+/// values (256 is the original, unscaled speed). Raised for a snappier
+/// combat feel without new animations; tune by playtesting.
+const ATTACK_FRAME_SPD: u16 = 320;
+
 /// The acts (`actNum`), each an animation of `playerAnimTbl`.
 pub mod act {
     /// Standing in a field or dungeon (`nut0`), its fidget (`nut1`).
@@ -905,6 +911,10 @@ pub fn anim_ctrl(cx: &mut Cx, me: usize) {
         act::RUN | act::WALK if first => spd(ONE),
         act::RUN => spd(0x3fb0_0000),
         act::WALK => spd(0x3f8c_cccd),
+        // Port addition, not in the original game: the attack clips play
+        // at ATTACK_FRAME_SPD / 256 times their original speed, for a
+        // snappier recovery between swings without new animations.
+        act::ATTACK1 | act::ATTACK2 => ATTACK_FRAME_SPD,
         _ => 256,
     };
     let step = cx.p.frame_spd;
