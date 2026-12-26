@@ -142,9 +142,11 @@ pub struct ChainKill {
 }
 
 impl ChainKill {
-    /// Kills this many ticks apart or closer chain together: 480 (about 8
-    /// seconds at the game's 60 ticks a second).
-    pub const WINDOW_TICKS: u32 = 480;
+    /// Kills this many ticks apart or closer chain together: 900 (about 15
+    /// seconds at the game's 60 ticks a second) — enough to walk to the
+    /// next enemy at Kite's own pace without the chain resetting; the
+    /// original 480 (8s) was found too tight in actual play.
+    pub const WINDOW_TICKS: u32 = 900;
 
     /// The escalating bonus for a chain of this length: 0% at 1, +10% at
     /// 2, +20% at 3, +30% at 4 and on.

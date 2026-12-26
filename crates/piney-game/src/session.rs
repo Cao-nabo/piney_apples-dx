@@ -114,6 +114,9 @@ pub struct Session {
     /// Not the game's: the rules' switches and settings ([`Mode::set_rules`]),
     /// handed to the stage's save state every frame.
     rules: piney_rules::Config,
+    /// Not the game's: `Key::HoldToAttack`'s switch
+    /// ([`Mode::set_hold_to_attack`]), handed to the area every frame.
+    hold_to_attack: bool,
     /// Not the game's: how the rules want the frames drawn, and the stage
     /// and rules it was asked for ([`piney_rules::hook::Draw`]).
     looks: piney_render::Looks,
@@ -308,6 +311,7 @@ impl Session {
             codex: None,
             hud: crate::mode::Hud::default(),
             rules: piney_rules::Config::default(),
+            hold_to_attack: true,
             looks: piney_render::Looks::default(),
             looks_asked: None,
             sys_frames: 0,
@@ -485,6 +489,7 @@ impl Session {
                 ui.hud_scale = self.hud.scale;
                 ui.minimap_scale = self.hud.minimap;
                 a.set_sys_frames(self.sys_frames);
+                a.set_hold_to_attack(self.hold_to_attack);
             }
             Stage::Desktop(d) => d.set_sys_frames(self.sys_frames),
             _ => {}
@@ -721,6 +726,10 @@ impl Mode for Session {
 
     fn set_rules(&mut self, config: &piney_rules::Config) {
         self.rules.clone_from(config);
+    }
+
+    fn set_hold_to_attack(&mut self, on: bool) {
+        self.hold_to_attack = on;
     }
 
     fn looks(&self) -> piney_render::Looks {

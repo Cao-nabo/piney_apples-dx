@@ -278,6 +278,7 @@ impl Session {
             codex: _,
             hud: _,
             rules: _,
+            hold_to_attack: _,
             looks: _,
             looks_asked: _,
             sys_frames,

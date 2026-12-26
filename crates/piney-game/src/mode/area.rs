@@ -89,6 +89,9 @@ pub struct AreaMode {
     /// its labels are drawn with.
     map_st: piney_world::map::MapState,
     asleep: bool,
+    /// Not the game's: `Key::HoldToAttack`'s switch
+    /// ([`crate::mode::Mode::set_hold_to_attack`]).
+    hold_to_attack: bool,
     /// A story map's message is up (area 43's `kiteSelfTalk`).
     story_message: bool,
     fonts: Option<piney_desktop::draw::kanji::Fonts>,
@@ -342,6 +345,7 @@ impl AreaMode {
             cover_palette: None,
             map_st,
             asleep: false,
+            hold_to_attack: true,
             story_message: false,
             item_use: None,
             world_hidden: false,
@@ -506,6 +510,7 @@ impl AreaMode {
             teach: Some([false; 3]),
             reset: std::cell::Cell::new(false),
             stream: &mut self.stream,
+            hold_to_attack: self.hold_to_attack,
         };
         f(&mut h)
     }
@@ -680,6 +685,7 @@ impl AreaMode {
                 teach: Some(teach),
                 reset,
                 stream: &mut self.stream,
+                hold_to_attack: self.hold_to_attack,
             };
             vm.frame(&mut h);
             h.reset.get()
@@ -715,6 +721,7 @@ impl AreaMode {
                     teach,
                     reset,
                     stream: &mut self.stream,
+                    hold_to_attack: self.hold_to_attack,
                 };
                 vm.start_thread(&mut h);
                 // WORLD_MAN::SetEventData: a story dungeon's rooms and
@@ -1849,6 +1856,11 @@ impl AreaMode {
 impl Mode for AreaMode {
     fn set_sys_frames(&mut self, frames: u32) {
         self.world.set_count(frames);
+    }
+
+    fn set_hold_to_attack(&mut self, on: bool) {
+        self.hold_to_attack = on;
+        self.world.set_hold_to_attack(on);
     }
 
     /// `ccSetupGameCtrl` returned to the mother task: `ccEnableThEvent(4)`

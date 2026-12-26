@@ -174,6 +174,9 @@ pub struct EvHost<'a, W: HostWorld> {
     pub reset: std::cell::Cell<bool>,
     /// The scripts' cutscene streams.
     pub stream: &'a mut EvStream,
+    /// DX addition, not upstream: `Key::HoldToAttack`'s switch, handed down
+    /// every frame ([`crate::mode::Mode::set_hold_to_attack`]).
+    pub hold_to_attack: bool,
 }
 
 /// `teach_camera1..3`'s tests of the pad (`ccEvent::Execute` 0x001ab9b4):
@@ -599,9 +602,15 @@ impl<W: HostWorld> Host for EvHost<'_, W> {
     }
 
     /// One frame of `player_skill`: the attack button asks Kite's normal
-    /// attack on the target, and `plAttack` follows it.
+    /// attack on the target, and `plAttack` follows it. DX addition, not
+    /// upstream: with `Key::HoldToAttack` on, `repeat` (held long enough
+    /// to auto-repeat, same as a held menu direction) stands in for `push`
+    /// (only the frame first pressed), so holding the button keeps
+    /// attacking instead of needing a mash — a swing already in progress
+    /// (`SkillStep::Busy`) still has to finish first, so this cannot
+    /// attack faster than the animation either way.
     fn player_skill_step(&mut self) {
-        let push = self.st.pad.push.bits();
+        let push = if self.hold_to_attack { self.st.pad.repeat.bits() } else { self.st.pad.push.bits() };
         let mut m = self.skill_menu();
         self.world.player_skill_step(push, &mut m);
         self.set_skill_menu(m);

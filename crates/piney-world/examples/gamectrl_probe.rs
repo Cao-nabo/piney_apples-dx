@@ -492,6 +492,7 @@ fn ctrl_frame(volume: Volume, task: &mut Task, f: Frame) {
         pow_l,
         eye,
         action: push & 1 != 0,
+        action_repeat: false,
         personal: push & 2 != 0,
         chat: push & 4 != 0,
         option: push & 8 != 0,

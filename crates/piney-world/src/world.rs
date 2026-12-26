@@ -197,6 +197,11 @@ pub struct World {
     pub(crate) count: u32,
     /// `ccThGameCtrl` already run this frame ([`World::step_game_ctrl`]).
     pub(crate) ctrl_done: bool,
+    /// DX addition, not upstream: `Key::HoldToAttack`'s switch
+    /// ([`World::set_hold_to_attack`]), handed down every frame; not the
+    /// game's own state, so not kept with a save.
+    #[serde(skip)]
+    pub(crate) hold_to_attack: bool,
     /// The field's effects (piney-effect, installed by the runtime above).
     /// A state on disk holds them where the runtime does ([`FieldFx::as_any`]):
     /// the world reads back with none, and the runtime puts its own in.
@@ -365,6 +370,7 @@ impl World {
             fades: Default::default(),
             count: 0,
             ctrl_done: false,
+            hold_to_attack: true,
             fx: Box::new(combat::NoFx),
             ambient_calls: Vec::new(),
             condition_fx: true,
@@ -636,6 +642,7 @@ impl World {
             fades: Default::default(),
             count: 0,
             ctrl_done: false,
+            hold_to_attack: true,
             fx: Box::new(combat::NoFx),
             ambient_calls: Vec::new(),
             condition_fx: true,
@@ -1031,6 +1038,12 @@ impl World {
     /// power-on, in every mode).
     pub fn set_count(&mut self, frames: u32) {
         self.count = frames;
+    }
+
+    /// DX addition, not upstream: `Key::HoldToAttack`'s switch, handed
+    /// down every frame.
+    pub fn set_hold_to_attack(&mut self, on: bool) {
+        self.hold_to_attack = on;
     }
 
     pub fn count(&self) -> u32 {
@@ -1703,6 +1716,14 @@ impl World {
             let b = if b == 0 { default } else { b };
             pad.push.bits() & u32::from(b) != 0
         };
+        // DX addition, not upstream: the same button, held long enough to
+        // auto-repeat, gated behind `Key::HoldToAttack` so it does nothing
+        // at all with the setting off.
+        let pushed_repeat = |at: usize, default: u16| {
+            let b = self.carry.state.save.i16(at) as u16;
+            let b = if b == 0 { default } else { b };
+            self.hold_to_attack && pad.repeat.bits() & u32::from(b) != 0
+        };
         let m = self.menu_view;
         let kite_cond = talk::Cond::from_shorts(&kc.cond.v);
         let input = talk::Input {
@@ -1710,6 +1731,7 @@ impl World {
             // checkCameraType(): activeCamPtr->type.
             eye: self.camera.list.active().kind == crate::camera::kind::EYE,
             action: pushed(offset::ASSIGN_PAD_ACTION, crate::DEFAULT_ACTION),
+            action_repeat: pushed_repeat(offset::ASSIGN_PAD_ACTION, crate::DEFAULT_ACTION),
             personal: pushed(offset::ASSIGN_PAD_ACTION + 2, B::TRIANGLE.bits() as u16),
             chat: pushed(offset::ASSIGN_PAD_ACTION + 4, B::SQUARE.bits() as u16),
             option: pushed(offset::ASSIGN_PAD_ACTION + 6, B::START.bits() as u16),

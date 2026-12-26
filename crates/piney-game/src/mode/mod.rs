@@ -327,6 +327,10 @@ pub trait Mode {
     /// (docs/port/rules.md), handed to the game every frame.
     fn set_rules(&mut self, _config: &piney_rules::Config) {}
 
+    /// Not the game's: `Key::HoldToAttack`'s switch, handed to the game
+    /// every frame (`EvHost::player_skill_step`'s own `push` vs `repeat`).
+    fn set_hold_to_attack(&mut self, _on: bool) {}
+
     /// Not the game's: how the rules want its frames drawn (the `Draw`
     /// hook), for the GS ([`piney_render::Renderer::set_looks`]).
     fn looks(&self) -> piney_render::Looks {

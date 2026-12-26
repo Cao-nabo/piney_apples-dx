@@ -652,6 +652,12 @@ pub struct Input {
     /// Pushed: action (+0x8404), personal menu (+0x8406), chat (+0x8408),
     /// option (+0x840a).
     pub action: bool,
+    /// DX addition, not upstream: the action button held long enough to
+    /// auto-repeat (`Key::HoldToAttack`, already false unless it's on),
+    /// for attacking an enemy without `action`'s single-press edge — never
+    /// used to (re)open a menu, only to keep swinging at a target already
+    /// fought this way.
+    pub action_repeat: bool,
     pub personal: bool,
     pub chat: bool,
     pub option: bool,
@@ -965,10 +971,17 @@ impl Targeting {
         if b.kite.cond.dead != 0 {
             return if first { out } else { self.clear_attack(out) };
         }
-        if input.action && host.check_operate(9) {
+        // DX addition, not upstream: `action_repeat` (the action button
+        // held, `Key::HoldToAttack`) admits only the enemy-attack branch
+        // below, same as a genuine `action` press would — the no-target
+        // pause toggle and opening a menu both still need a real press,
+        // so holding near an NPC or a chest does not keep reopening it.
+        if (input.action || input.action_repeat) && host.check_operate(9) {
             let Some(t) = self.target else {
-                // No target: the player's pauseSW off, state 0.
-                out.pause = Some(false);
+                if input.action {
+                    // No target: the player's pauseSW off, state 0.
+                    out.pause = Some(false);
+                }
                 return out;
             };
             // cmndTarget->base->type, as last seen for a target gone from
@@ -976,9 +989,11 @@ impl Targeting {
             let seen = self.seen.filter(|&(w, _)| w == t).map(|(_, f)| f);
             if let Some(f) = listed(Some(t)).map(|i| cands[i].flags).or(seen) {
                 if let Some(menu) = menu_for(f) {
-                    self.in_menu = true;
-                    out.pause = Some(true);
-                    out.step = Some(Ctrl::Action(Action { who: t, flags: f, menu }));
+                    if input.action {
+                        self.in_menu = true;
+                        out.pause = Some(true);
+                        out.step = Some(Ctrl::Action(Action { who: t, flags: f, menu }));
+                    }
                 } else if f & flags::ENEMY != 0 && host.skill_check() == 0 {
                     host.skill_request(t);
                     out.pl_attack = true;
@@ -1133,6 +1148,7 @@ mod tests {
             pow_l,
             eye,
             action,
+            action_repeat: false,
             personal: false,
             chat: false,
             option: false,

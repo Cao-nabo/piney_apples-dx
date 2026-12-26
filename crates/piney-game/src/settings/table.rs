@@ -73,6 +73,7 @@ pub enum Key {
     MouseCamera,
     MouseSensitivity,
     MouseInvertY,
+    HoldToAttack,
     FastForwardMode,
     FastForwardSpeed,
     FastForwardKey,
@@ -442,7 +443,7 @@ const fn pad_button(
 }
 
 /// Every setting, grouped by section.
-pub const TABLE: [Setting; 75] = [
+pub const TABLE: [Setting; 76] = [
     Setting::new(
         Key::Fullscreen,
         "fullscreen",
@@ -699,6 +700,18 @@ pub const TABLE: [Setting; 75] = [
         OFF,
         "Invert mouse up and down",
         "Moving the mouse forward tilts the camera the other way.",
+    ),
+    // Not the game's: holding the attack button keeps attacking instead of
+    // needing it mashed (a swing already in progress still has to finish
+    // first either way).
+    Setting::new(
+        Key::HoldToAttack,
+        "hold_to_attack",
+        Section::Controls,
+        Switch,
+        ON,
+        "Hold to attack",
+        "Holding the attack button keeps attacking, instead of needing it pressed again for every swing.",
     ),
     // Not the game's: the port runs more of its frames for each one shown
     // (`crate::extra::fast`).

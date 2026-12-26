@@ -115,19 +115,22 @@ impl Launcher {
         for g in Group::all() {
             b.push(Block::Heading(g));
             match g {
-                Group::Game(section) => b.extend(section.settings().map(|s| Block::Setting(s.key))),
+                Group::Game(section) => {
+                    b.extend(section.settings().map(|s| Block::Setting(s.key)));
+                    // DX addition, not upstream: the texture upscale rows
+                    // belong with the game's own Display settings, not
+                    // tucked into Updates.
+                    if section == Section::Display {
+                        b.push(Block::TextureUpscale);
+                        b.push(Block::TextureUpscaleScale);
+                    }
+                }
                 Group::Saves => {
                     b.push(Block::Saves);
                     b.extend(self.saves_move.is_some().then_some(Block::SavesMove));
                     b.push(Block::ImportSaves);
                 }
-                // DX addition, not upstream: the texture upscale row lives
-                // in the same section as the update check.
-                Group::Updates => {
-                    b.push(Block::UpdateCheck);
-                    b.push(Block::TextureUpscale);
-                    b.push(Block::TextureUpscaleScale);
-                }
+                Group::Updates => b.push(Block::UpdateCheck),
             }
         }
         b
