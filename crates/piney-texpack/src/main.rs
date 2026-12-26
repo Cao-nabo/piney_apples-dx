@@ -48,6 +48,22 @@ fn say(text: &str) {
 /// upscale (matches the spirit of Otogi's texpack's 32px floor).
 const DEFAULT_MIN: u32 = 32;
 
+/// 2D UI/HUD chrome: the desktop overlay and its wallpapers, the dialogue
+/// window, the controller-settings menu, the bitmap font and the map's
+/// arrow icon (`piney-desktop`'s `DESK_FILE`/`WINDOW_FILE`/`CONTROL_FILE`/
+/// `FONT_FILE`, `piney-toppage`'s `TOP_FILE`, `piney-world`'s `xallow0`).
+/// Skipped by name regardless of size and left at native res, for two
+/// separate reasons: Real-ESRGAN is a photo/anime model with no notion of
+/// flat-palette, dithered, hard-edged PS2 UI art and turns it to blocky
+/// noise; and at least `xwindow` (and likely `xasc00`, the font) are drawn
+/// as a fixed pixel-cell grid — the game's own code picks each glyph or
+/// icon by a hardcoded pixel offset sized for the original resolution, so
+/// *any* resize at all (even a safe, AI-free one) points those offsets at
+/// the wrong part of the now-bigger image. Resizing this file family is
+/// not just risky, it is wrong.
+const UI_FILES: &[&str] =
+    &["xddesk01", "xddwall0", "xddwall1", "xddwall2", "xwindow", "xcontrol", "xasc00", "xdttopen0", "xallow0"];
+
 /// `piney-render`'s `TexKey::Ccs`'s stable identity, as a filename stem:
 /// the file it came from, its texture object and its palette object —
 /// disc-static, never a memory address.
@@ -85,6 +101,10 @@ fn extract_impl(disc: &Path, out_dir: &Path, min: u32) -> (u32, u32) {
         let Ok(c) = Ccs::parse(bytes) else { continue };
         let Ok((textures, cluts)) = texture::read(&c) else { continue };
         let stem = m.stem();
+        if UI_FILES.contains(&stem.as_str()) {
+            skipped += textures.len() as u32;
+            continue;
+        }
         for t in &textures {
             let (w, h) = (t.width(0), t.height(0));
             if w < min || h < min {

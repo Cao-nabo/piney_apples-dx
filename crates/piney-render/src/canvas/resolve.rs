@@ -214,7 +214,10 @@ impl Resolver<'_> {
             (_, Some(&TexRef::ScaledFrame { width, height } | &TexRef::SampledFrame { width, height })) => {
                 Some((u32::from(width).max(1), u32::from(height).max(1)))
             }
-            (Some(key), _) => self.texture_size(key),
+            // A Prim's own texel coordinates count against this size (see
+            // Shape::Prim's doc comment), so it never takes a texpack's
+            // replacement.
+            (Some(key), _) => self.texture_size(key, true),
             (None, _) => None,
         };
         let tex = key.filter(|_| size.is_some());
@@ -245,11 +248,11 @@ impl Resolver<'_> {
         steps.push(Step::Draw(Draw { call, carried, fb_only, shape }));
     }
 
-    fn texture_size(&mut self, key: &TexKey) -> Option<(u32, u32)> {
+    fn texture_size(&mut self, key: &TexKey, texel_addressed: bool) -> Option<(u32, u32)> {
         match key {
             TexKey::Copy(n) => self.copies.get(*n).map(|c| (c.width, c.height)),
             TexKey::Previous => Some(self.size),
-            _ => self.textures.size(self.gpu, self.assets, key),
+            _ => self.textures.size(self.gpu, self.assets, key, texel_addressed),
         }
     }
 
@@ -283,7 +286,10 @@ impl Resolver<'_> {
                 let clut = crate::clut_of(&m.clut_swaps, mm.material, file.texture(texture)?.clut);
                 Some(TexKey::Ccs { file: m.file.clone(), texture, clut })
             });
-            let tex = key.filter(|k| self.texture_size(k).is_some());
+            // A model's mesh carries proper UVs, not texel coordinates
+            // counted against the texture's size (contrast Shape::Prim),
+            // so a texpack's replacement is safe here.
+            let tex = key.filter(|k| self.texture_size(k, false).is_some());
             // The test's method and fail from the state, its reference from
             // the mmat.
             let test = match m.state.alpha_test {

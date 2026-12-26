@@ -191,6 +191,12 @@ enum Target {
     /// DX addition, not upstream: whether a build also upscales its
     /// textures with Real-ESRGAN.
     TextureUpscale,
+    /// DX addition, not upstream: how many times larger (2-4) it makes
+    /// each texture.
+    TextureUpscaleScale,
+    /// DX addition, not upstream: re-runs the texture upscale now, without
+    /// a full disc rebuild.
+    TextureUpscaleNow,
     KeepBuilding,
     StopAndClose,
     /// The Database page: a volume, a tab, the filter, the keywords'
@@ -250,6 +256,7 @@ enum Block {
     UpdateCheck,
     /// DX addition, not upstream.
     TextureUpscale,
+    TextureUpscaleScale,
     Saves,
     SavesMove,
     ImportSaves,
@@ -771,7 +778,8 @@ impl Launcher {
             return;
         }
         self.note("texture upscale: started");
-        self.upscale_job = Some(crate::upscale_job::UpscaleJob::start(texpack_bin, disc, self.places.clone()));
+        let scale = self.config.texture_upscale_scale;
+        self.upscale_job = Some(crate::upscale_job::UpscaleJob::start(texpack_bin, disc, self.places.clone(), scale));
     }
 
     /// Images the player gave (folders: their `.iso` files), each checked
@@ -1066,6 +1074,7 @@ impl Launcher {
             Block::Update => vec![Target::UpdateGet, Target::UpdateSkip],
             Block::UpdateCheck => vec![Target::UpdateCheck],
             Block::TextureUpscale => vec![Target::TextureUpscale],
+            Block::TextureUpscaleScale => vec![Target::TextureUpscaleScale, Target::TextureUpscaleNow],
             Block::Saves if game_mode() => vec![Target::ResetSaves],
             Block::Saves => vec![Target::ChangeSaves, Target::OpenSaves, Target::ResetSaves],
             Block::ImportSaves => vec![Target::Import(None)],
@@ -1342,7 +1351,11 @@ impl Launcher {
                 Some((RowAction::Add(_), true)) => self.system_dialog(Dialog::Discs, cx),
                 _ => {}
             },
-            Target::Setting(_) | Target::UpdateCheck | Target::TextureUpscale => self.change_option(t, None),
+            Target::Setting(_) | Target::UpdateCheck | Target::TextureUpscale | Target::TextureUpscaleScale => {
+                self.change_option(t, None);
+            }
+            Target::TextureUpscaleNow if !self.busy() && self.upscale_job.is_none() => self.start_texture_upscale(),
+            Target::TextureUpscaleNow => {}
             Target::Rule(_) | Target::RuleSetting(..) => self.change_rule(t, None),
             Target::RulesReset => self.reset_rules(),
             Target::Clear(k) if settings_page::is_button(k) => self.bind(k, Value::Button(None)),
@@ -1905,6 +1918,7 @@ impl Launcher {
             Block::Update => self.update_view(cx),
             Block::UpdateCheck => self.update_check_row(cx),
             Block::TextureUpscale => self.texture_upscale_row(cx),
+            Block::TextureUpscaleScale => self.texture_upscale_scale_row(cx),
             Block::Saves => self.saves_view(cx),
             Block::SavesMove => self.saves_move_view(cx),
             Block::ImportSaves => self.import_row(cx),

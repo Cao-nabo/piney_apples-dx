@@ -133,8 +133,14 @@ impl Textures {
     }
 
     /// A kept texture's size, a file's uploaded on first use; None where
-    /// the file has no such texture.
-    pub(super) fn size(&mut self, gpu: &Gpu, assets: &mut Assets, key: &TexKey) -> Option<(u32, u32)> {
+    /// the file has no such texture. `texel_addressed`: a [`Shape::Prim`]
+    /// draw's own texel coordinates count against this size (DX addition,
+    /// not upstream: it is why such a draw never takes a texpack's
+    /// replacement — see [`crate::texpack`]'s own doc comment). Whichever
+    /// kind of draw asks for a key first decides it for as long as it
+    /// stays held; no file in this game's data is known to use the same
+    /// key both ways, so this has not come up in practice.
+    pub(super) fn size(&mut self, gpu: &Gpu, assets: &mut Assets, key: &TexKey, texel_addressed: bool) -> Option<(u32, u32)> {
         if let Some(t) = self.held.get(key) {
             return Some(t.size());
         }
@@ -143,8 +149,9 @@ impl Textures {
         }
         let TexKey::Ccs { file, texture, clut } = key else { return None };
         // DX addition, not upstream: an upscaled replacement from a
-        // texpack, if one is configured and has this texture.
-        let img = crate::texpack::load(file, *texture, *clut);
+        // texpack, if one is configured and has this texture — except for
+        // a texel-addressed draw, which a resize would misalign.
+        let img = if texel_addressed { None } else { crate::texpack::load(file, *texture, *clut) };
         let Some(img) = img.or_else(|| assets.image(file, *texture, *clut)) else {
             tracing::warn!("gs: no texture {texture} / clut {clut} in {file}");
             self.missing.insert(key.clone());

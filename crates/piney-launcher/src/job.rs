@@ -424,14 +424,16 @@ pub fn play(
 ) -> std::io::Result<Playing> {
     let (log, file) = logs::fresh(&places.logs(), Kind::Game)?;
     let err = file.try_clone()?;
-    let child = Command::new(program)
-        .arg(GAME_MODE)
-        .args(game_args(places, r, v, card))
-        .args(extra)
-        .stdin(Stdio::null())
-        .stdout(file)
-        .stderr(err)
-        .spawn()?;
+    let mut cmd = Command::new(program);
+    cmd.arg(GAME_MODE).args(game_args(places, r, v, card)).args(extra).stdin(Stdio::null()).stdout(file).stderr(err);
+    // DX addition, not upstream: works around some installs' broken Vulkan
+    // ICD manifests, which otherwise make the game itself fall back to
+    // (far slower, all-CPU-cores) software rendering with no error; see
+    // `crate::vulkan_fix` and `crate::upscale_job`, which needs the same.
+    if let Some(icd) = crate::vulkan_fix::icd_override() {
+        cmd.env("VK_ICD_FILENAMES", icd);
+    }
+    let child = cmd.spawn()?;
     Ok(Playing { volume: v, child, log })
 }
 

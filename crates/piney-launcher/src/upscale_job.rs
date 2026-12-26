@@ -41,22 +41,23 @@ pub struct UpscaleJob {
 
 impl UpscaleJob {
     /// Started: ensures Real-ESRGAN, then runs `piney-texpack run disc
-    /// engine realesrgan-x4plus 2 places.root/texpack`, on a thread of its
-    /// own so the window keeps drawing while it does. `texpack_bin` is
-    /// `piney-texpack`'s own path (kept beside the launcher's).
-    pub fn start(texpack_bin: PathBuf, disc: PathBuf, places: Places) -> UpscaleJob {
+    /// engine realesrgan-x4plus scale places.root/texpack`, on a thread of
+    /// its own so the window keeps drawing while it does. `texpack_bin` is
+    /// `piney-texpack`'s own path (kept beside the launcher's). `scale` is
+    /// Settings' texture upscale factor (2-4).
+    pub fn start(texpack_bin: PathBuf, disc: PathBuf, places: Places, scale: u32) -> UpscaleJob {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new()
                 .name("texture-upscale".into())
-                .spawn(move || Self::run(&texpack_bin, &disc, &places, &shared))
+                .spawn(move || Self::run(&texpack_bin, &disc, &places, scale, &shared))
                 .ok()
         };
         UpscaleJob { shared, thread }
     }
 
-    fn run(texpack_bin: &std::path::Path, disc: &std::path::Path, places: &Places, shared: &Mutex<Shared>) {
+    fn run(texpack_bin: &std::path::Path, disc: &std::path::Path, places: &Places, scale: u32, shared: &Mutex<Shared>) {
         let say = |text: &str| {
             if let Ok(mut s) = shared.lock() {
                 s.line = text.to_string();
@@ -74,16 +75,23 @@ impl UpscaleJob {
             }
         };
         let texpack_dir = places.root.join("texpack");
-        let child = Command::new(texpack_bin)
-            .arg("run")
+        let mut cmd = Command::new(texpack_bin);
+        cmd.arg("run")
             .arg(disc)
             .arg(&engine)
-            .args(["realesrgan-x4plus", "2"])
+            .args(["realesrgan-x4plus", &scale.to_string()])
             .arg(&texpack_dir)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .stdin(Stdio::null())
-            .spawn();
+            .stdin(Stdio::null());
+        // DX addition, not upstream: works around some installs' broken
+        // Vulkan ICD manifests, which otherwise make the engine fall back
+        // to (100x+ slower) software rendering with no error. Inherited by
+        // `engine`, this process's own child.
+        if let Some(icd) = crate::vulkan_fix::icd_override() {
+            cmd.env("VK_ICD_FILENAMES", icd);
+        }
+        let child = cmd.spawn();
         let mut child = match child {
             Ok(c) => c,
             Err(e) => {

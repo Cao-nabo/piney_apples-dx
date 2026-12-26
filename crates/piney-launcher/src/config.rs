@@ -21,6 +21,11 @@ const JAPAN: &str = "japan";
 /// DX addition, not upstream: whether a build also upscales its textures
 /// with Real-ESRGAN.
 const TEXTURE_UPSCALE: &str = "texture_upscale";
+/// DX addition, not upstream: how many times larger (2-4) each texture
+/// becomes.
+const TEXTURE_UPSCALE_SCALE: &str = "texture_upscale_scale";
+/// [`TEXTURE_UPSCALE_SCALE`]'s allowed range and default.
+const UPSCALE_SCALES: std::ops::RangeInclusive<u32> = 2..=4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -36,6 +41,9 @@ pub struct Config {
     /// DX addition, not upstream: off by default — a build also makes a
     /// texpack of its textures, AI-upscaled with Real-ESRGAN.
     pub texture_upscale: bool,
+    /// DX addition, not upstream: how many times larger (2-4) Real-ESRGAN
+    /// makes each texture.
+    pub texture_upscale_scale: u32,
 }
 
 impl Default for Config {
@@ -46,6 +54,7 @@ impl Default for Config {
             skip_version: None,
             region: Region::America,
             texture_upscale: false,
+            texture_upscale_scale: *UPSCALE_SCALES.start(),
         }
     }
 }
@@ -73,6 +82,10 @@ impl Config {
                 _ => Region::America,
             },
             texture_upscale: value(TEXTURE_UPSCALE).is_some_and(|v| v == "true"),
+            texture_upscale_scale: value(TEXTURE_UPSCALE_SCALE)
+                .and_then(|v| v.parse().ok())
+                .filter(|v| UPSCALE_SCALES.contains(v))
+                .unwrap_or(*UPSCALE_SCALES.start()),
         }
     }
 
@@ -92,6 +105,9 @@ impl Config {
         }
         if self.texture_upscale {
             t.push_str(&format!("{TEXTURE_UPSCALE} = true\n"));
+        }
+        if self.texture_upscale_scale != *UPSCALE_SCALES.start() {
+            t.push_str(&format!("{TEXTURE_UPSCALE_SCALE} = {}\n", self.texture_upscale_scale));
         }
         t
     }
@@ -225,9 +241,11 @@ mod tests {
         quiet.store(&places).unwrap();
         assert_eq!(Config::load(&places), quiet);
         assert!(!Config::default().texture_upscale);
-        let upscaling = Config { texture_upscale: true, ..Config::default() };
+        assert_eq!(Config::default().texture_upscale_scale, 2);
+        let upscaling = Config { texture_upscale: true, texture_upscale_scale: 4, ..Config::default() };
         upscaling.store(&places).unwrap();
         assert_eq!(Config::load(&places), upscaling);
+        assert_eq!(Config::parse("texture_upscale_scale = 9\n").texture_upscale_scale, 2, "out of range, the default");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

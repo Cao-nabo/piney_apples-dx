@@ -29,6 +29,7 @@ mod spdx;
 mod theme;
 mod update;
 mod upscale_job;
+mod vulkan_fix;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
