@@ -954,8 +954,8 @@ pub const TABLE: [Setting; 77] = [
         Key::PortalClearBonus,
         "portal_clear_bonus_pct",
         Section::Gameplay,
-        Int { min: 0, max: 50, step: 5, show: Show::Percent },
-        I(20),
+        Float { min: 0.0, max: 2.0, step: 0.05, show: Show::Percent },
+        Value::Float(0.2),
         "Portal-clear XP bonus",
         "Open every portal in a dungeon before leaving it, and get this percent of the XP you earned there \
          again, all at once. 0 turns it off.",

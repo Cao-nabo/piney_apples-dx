@@ -312,7 +312,8 @@ impl App {
             Key::HudScale | Key::MinimapScale => self.mode.set_hud(self.screen.hud()),
             Key::HoldToAttack => self.mode.set_hold_to_attack(self.run.get(Key::HoldToAttack).as_bool()),
             Key::PortalClearBonus => {
-                self.mode.set_portal_clear_bonus_pct(self.run.get(Key::PortalClearBonus).as_int());
+                let pct = (self.run.get(Key::PortalClearBonus).as_float() * 100.0).round() as i32;
+                self.mode.set_portal_clear_bonus_pct(pct);
             }
             Key::FastForwardMode | Key::FastForwardSpeed | Key::FastForwardKey | Key::FastForwardButton => {
                 self.fast.set_config(fast::Config::of(&self.run));
@@ -2428,7 +2429,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     };
     app.mode.set_hud(app.screen.hud());
     app.mode.set_hold_to_attack(app.run.get(Key::HoldToAttack).as_bool());
-    app.mode.set_portal_clear_bonus_pct(app.run.get(Key::PortalClearBonus).as_int());
+    app.mode.set_portal_clear_bonus_pct((app.run.get(Key::PortalClearBonus).as_float() * 100.0).round() as i32);
     app.apply_rules();
     app.listen();
     // The console's lines typed, kept between runs in the build's folder.
