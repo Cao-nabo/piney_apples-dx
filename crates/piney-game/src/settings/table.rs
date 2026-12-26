@@ -96,6 +96,7 @@ pub enum Key {
     DataDrainMovie,
     TownMap,
     DiscSpeed,
+    PortalClearBonus,
     KeyUp,
     KeyDown,
     KeyLeft,
@@ -443,7 +444,7 @@ const fn pad_button(
 }
 
 /// Every setting, grouped by section.
-pub const TABLE: [Setting; 76] = [
+pub const TABLE: [Setting; 77] = [
     Setting::new(
         Key::Fullscreen,
         "fullscreen",
@@ -945,6 +946,20 @@ pub const TABLE: [Setting; 76] = [
         "Instant, or the loading screens stay up as long as a PS2 disc at that speed took.",
     )
     .flags(&[Flag::Optional("--dvd", "SPEED", DVD), Flag::Optional("--cdrom", "SPEED", DVD)]),
+    // Not the game's: clearing every portal in a dungeon before leaving
+    // turns this percent of the visit's own kills into a one-time bonus
+    // (piney_battle::rules::exp::RunExp). 0 is exactly the game's own,
+    // unaltered pacing, for a player who wants that.
+    Setting::new(
+        Key::PortalClearBonus,
+        "portal_clear_bonus_pct",
+        Section::Gameplay,
+        Int { min: 0, max: 50, step: 5, show: Show::Percent },
+        I(20),
+        "Portal-clear XP bonus",
+        "Open every portal in a dungeon before leaving it, and get this percent of the XP you earned there \
+         again, all at once. 0 turns it off.",
+    ),
     key(Key::KeyUp, "key_up", "D-pad up", "Also moves the cursor in menus."),
     key(Key::KeyDown, "key_down", "D-pad down", "Also moves the cursor in menus."),
     key(Key::KeyLeft, "key_left", "D-pad left", "Also moves the cursor in menus."),

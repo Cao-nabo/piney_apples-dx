@@ -507,10 +507,15 @@ pub struct Combat {
     /// `ccGame`'s battle state (+0x58 `inBattle`, +0x5c `inBattleCnt`,
     /// +0x60 `inBattleDist`), which `ccThGameCtrl` keeps.
     pub battle: crate::event::talk::InBattle,
-    /// The chain-kill bonus's state (port addition, not in the original
-    /// game): see [`piney_battle::rules::exp::ChainKill`]. Reset when the
+    /// Every kill's XP this visit (port addition, not in the original
+    /// game): see [`piney_battle::rules::exp::RunExp`]. Reset when the
     /// area (and so this `Combat`) is rebuilt.
-    pub chain: piney_battle::rules::exp::ChainKill,
+    pub run_exp: piney_battle::rules::exp::RunExp,
+    /// `Key::PortalClearBonus`'s percent (port addition, not in the
+    /// original game), handed down every frame — see [`Self::run_exp`]; 0
+    /// (the default, and what turning the setting off gives) distributes
+    /// no bonus at all.
+    pub portal_clear_bonus_pct: i32,
     /// The anti-grind-loop state (port addition, not in the original
     /// game): see [`piney_battle::rules::exp::ClearedRooms`]. Reset when
     /// the area (and so this `Combat`) is rebuilt — a session-scoped
@@ -793,7 +798,8 @@ impl Combat {
             member_items: Vec::new(),
             parody: false,
             battle: crate::event::talk::InBattle::default(),
-            chain: piney_battle::rules::exp::ChainKill::default(),
+            run_exp: piney_battle::rules::exp::RunExp::default(),
+            portal_clear_bonus_pct: 0,
             cleared_rooms: piney_battle::rules::exp::ClearedRooms::default(),
             recovery: crate::event::talk::RecoveryReqs::default(),
             enter: false,
@@ -2329,15 +2335,23 @@ impl Combat {
         }
         let (floor, block) = (self.ctrl.floor, self.ctrl.block);
         for level in exps {
-            let adj = exp::Adjustments {
-                chain_bonus_pct: self.chain.register_kill(x.count),
-                room_scale_pct: self.cleared_rooms.scale_pct(floor, block),
-            };
-            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, adj) {
+            let room_scale_pct = self.cleared_rooms.scale_pct(floor, block);
+            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, room_scale_pct) {
+                self.run_exp.add(g.exp);
                 self.shows.push(Show::Exp(g));
             }
             if crate::world::room_clear(&self.ctrl, &self.foes, floor, block) {
                 self.cleared_rooms.mark_cleared(floor, block);
+            }
+        }
+        // DX addition, not upstream: every portal in the dungeon opened
+        // (`Out::AreaCleared`, pushed into `self.shows` by `frame_to_entry`
+        // earlier this same frame) turns `portal_clear_bonus_pct` percent
+        // of the visit's kills so far into a one-time lump sum.
+        if self.shows.iter().any(|s| matches!(s, Show::Entry(piney_battle::enemy::entry::Out::AreaCleared))) {
+            let bonus = self.run_exp.bonus(self.portal_clear_bonus_pct);
+            for g in exp::bonus_distributor(t, &mut self.scene, &party, x.save, bonus) {
+                self.shows.push(Show::Exp(g));
             }
         }
         // The party's weapon trails as their frames drew them.

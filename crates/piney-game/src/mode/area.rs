@@ -1863,6 +1863,10 @@ impl Mode for AreaMode {
         self.world.set_hold_to_attack(on);
     }
 
+    fn set_portal_clear_bonus_pct(&mut self, pct: i32) {
+        self.world.set_portal_clear_bonus_pct(pct);
+    }
+
     /// `ccSetupGameCtrl` returned to the mother task: `ccEnableThEvent(4)`
     /// made and its fade in over (INF main 0x00169538-0x0016957c, the
     /// frame of its `ccSndBgmCtrl`).

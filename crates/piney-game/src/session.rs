@@ -117,6 +117,10 @@ pub struct Session {
     /// Not the game's: `Key::HoldToAttack`'s switch
     /// ([`Mode::set_hold_to_attack`]), handed to the area every frame.
     hold_to_attack: bool,
+    /// Not the game's: `Key::PortalClearBonus`'s percent
+    /// ([`Mode::set_portal_clear_bonus_pct`]), handed to the area every
+    /// frame.
+    portal_clear_bonus_pct: i32,
     /// Not the game's: how the rules want the frames drawn, and the stage
     /// and rules it was asked for ([`piney_rules::hook::Draw`]).
     looks: piney_render::Looks,
@@ -312,6 +316,7 @@ impl Session {
             hud: crate::mode::Hud::default(),
             rules: piney_rules::Config::default(),
             hold_to_attack: true,
+            portal_clear_bonus_pct: 20,
             looks: piney_render::Looks::default(),
             looks_asked: None,
             sys_frames: 0,
@@ -490,6 +495,7 @@ impl Session {
                 ui.minimap_scale = self.hud.minimap;
                 a.set_sys_frames(self.sys_frames);
                 a.set_hold_to_attack(self.hold_to_attack);
+                a.set_portal_clear_bonus_pct(self.portal_clear_bonus_pct);
             }
             Stage::Desktop(d) => d.set_sys_frames(self.sys_frames),
             _ => {}
@@ -730,6 +736,10 @@ impl Mode for Session {
 
     fn set_hold_to_attack(&mut self, on: bool) {
         self.hold_to_attack = on;
+    }
+
+    fn set_portal_clear_bonus_pct(&mut self, pct: i32) {
+        self.portal_clear_bonus_pct = pct;
     }
 
     fn looks(&self) -> piney_render::Looks {

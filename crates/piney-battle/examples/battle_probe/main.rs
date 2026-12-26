@@ -1025,7 +1025,7 @@ fn exp_request(
         c.spc().unwrap().store(&mut save, id as usize);
         ids.push((id, None));
     }
-    exp::exp_distributor(tables, &mut scene, &party, &mut save, level, count, exp::Adjustments::default());
+    exp::exp_distributor(tables, &mut scene, &party, &mut save, level, count, 100);
     let v: Vec<String> = ids
         .iter()
         .map(|&(id, i)| {

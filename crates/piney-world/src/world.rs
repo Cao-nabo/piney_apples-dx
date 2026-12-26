@@ -1046,6 +1046,12 @@ impl World {
         self.hold_to_attack = on;
     }
 
+    /// DX addition, not upstream: `Key::PortalClearBonus`'s percent,
+    /// handed down every frame.
+    pub fn set_portal_clear_bonus_pct(&mut self, pct: i32) {
+        self.combat.portal_clear_bonus_pct = pct;
+    }
+
     pub fn count(&self) -> u32 {
         self.count
     }

@@ -331,6 +331,10 @@ pub trait Mode {
     /// every frame (`EvHost::player_skill_step`'s own `push` vs `repeat`).
     fn set_hold_to_attack(&mut self, _on: bool) {}
 
+    /// Not the game's: `Key::PortalClearBonus`'s percent, handed to the
+    /// game every frame (`piney_world::combat::Combat::portal_clear_bonus_pct`).
+    fn set_portal_clear_bonus_pct(&mut self, _pct: i32) {}
+
     /// Not the game's: how the rules want its frames drawn (the `Draw`
     /// hook), for the GS ([`piney_render::Renderer::set_looks`]).
     fn looks(&self) -> piney_render::Looks {

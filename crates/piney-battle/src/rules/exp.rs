@@ -62,31 +62,14 @@ impl Party {
     }
 }
 
-/// The port's two XP adjustments for one kill, bundled into one argument
-/// (not in the original game): [`Self::chain_bonus_pct`] (0 for none; see
-/// [`ChainKill`]) and [`Self::room_scale_pct`] (100 for none; see
-/// [`ClearedRooms`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Adjustments {
-    pub chain_bonus_pct: i32,
-    pub room_scale_pct: i32,
-}
-
-impl Default for Adjustments {
-    fn default() -> Adjustments {
-        Adjustments { chain_bonus_pct: 0, room_scale_pct: 100 }
-    }
-}
-
 /// Experience one kill gives a member: `expCalcTbl[clamp(enemy level -
-/// member level, -10, 10) + 10]`, raised by `adj.chain_bonus_pct` percent,
-/// then scaled to `adj.room_scale_pct` percent, then 60% for a member out
-/// of the party.
-pub fn exp_for_kill(t: &Tables, enemy_level: i16, level: i16, in_party: bool, adj: Adjustments) -> i32 {
+/// member level, -10, 10) + 10]`, scaled to `room_scale_pct` percent (100
+/// for none; port addition, not in the original game — see
+/// [`ClearedRooms`]), then 60% for a member out of the party.
+pub fn exp_for_kill(t: &Tables, enemy_level: i16, level: i16, in_party: bool, room_scale_pct: i32) -> i32 {
     let d = (i32::from(enemy_level) - i32::from(level)).clamp(-10, 10);
     let e = i32::from(t.exp_calc[(d + 10) as usize]);
-    let e = e + cdiv(e * adj.chain_bonus_pct, 100);
-    let e = cdiv(e * adj.room_scale_pct, 100);
+    let e = cdiv(e * room_scale_pct, 100);
     if in_party { e } else { cdiv(e * 60, 100) }
 }
 
@@ -128,45 +111,32 @@ impl ClearedRooms {
     }
 }
 
-/// Back-to-back kills within [`ChainKill::WINDOW_TICKS`] of each other
-/// escalate XP (port addition, not in the original game): the 2nd kill of
-/// a chain +10%, the 3rd +20%, the 4th and on +30%. Tracked per area
-/// (reset when [`crate::combat::Combat`] is rebuilt on an area change).
+/// Every kill's XP this visit, added up (port addition, not in the
+/// original game, tracked per [`crate::combat::Combat`] so it resets with
+/// a new visit, same as [`ClearedRooms`]): once every portal in the
+/// dungeon is opened
+/// ([`piney_battle::enemy::entry::Out::AreaCleared`]), [`Self::bonus`]
+/// turns `pct` percent of it into a one-time lump sum, rewarding a full,
+/// thorough clear instead of a quick one. Replaces an earlier back-to-back
+/// kill timer (chain-kill): this game's actual pacing (long individual
+/// fights, comparable travel between them) left no time window that was
+/// both tight enough to mean anything and loose enough to ever fire.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ChainKill {
-    /// `ccSys.count` (session frame count) of the last kill that extended
-    /// the chain, if any.
-    pub last_tick: Option<u32>,
-    /// How many kills have chained so far; 1 is the first kill of a chain.
-    pub len: u32,
+pub struct RunExp {
+    total: i32,
 }
 
-impl ChainKill {
-    /// Kills this many ticks apart or closer chain together: 900 (about 15
-    /// seconds at the game's 60 ticks a second) — enough to walk to the
-    /// next enemy at Kite's own pace without the chain resetting; the
-    /// original 480 (8s) was found too tight in actual play.
-    pub const WINDOW_TICKS: u32 = 900;
-
-    /// The escalating bonus for a chain of this length: 0% at 1, +10% at
-    /// 2, +20% at 3, +30% at 4 and on.
-    pub fn bonus_pct(len: u32) -> i32 {
-        match len {
-            0 | 1 => 0,
-            2 => 10,
-            3 => 20,
-            _ => 30,
-        }
+impl RunExp {
+    /// Add one kill's own share (a member's `exp_for_kill`) to the total.
+    pub fn add(&mut self, exp: i32) {
+        self.total += exp;
     }
 
-    /// Call once a kill (not once a member's share of it): advances the
-    /// chain if `tick` is within the window of the last kill, else starts
-    /// a new chain at 1. Returns the bonus percent for this kill.
-    pub fn register_kill(&mut self, tick: u32) -> i32 {
-        let continues = self.last_tick.is_some_and(|t| tick.wrapping_sub(t) <= Self::WINDOW_TICKS);
-        self.len = if continues { self.len + 1 } else { 1 };
-        self.last_tick = Some(tick);
-        Self::bonus_pct(self.len)
+    /// `pct` percent of the visit's kills so far, as a lump sum; 0 at
+    /// `pct` 0, so turning the setting off is exactly the game's own,
+    /// unaltered pacing.
+    pub fn bonus(&self, pct: i32) -> i32 {
+        cdiv(self.total * pct, 100)
     }
 }
 
@@ -180,28 +150,21 @@ pub struct ExpGain {
     pub in_party: bool,
 }
 
-/// `ccExpDistributor(level)` (gcmn 0x00571290), once per kill: the
-/// infection falls by `count % 3 + 2` (1 less in Japan's Vol. 1, gcmn
-/// 0x0051f450; not below 0), then each of the 18
-/// characters (21 from Mutation on) gains [`exp_for_kill`]: a party member (from its `ccChar`'s
-/// record) unless dead or level 99, one out of the party (from the save)
-/// only when flagged in both `partyMemberFlag` and `partyMemberExp`. The
-/// enemy table's own `exp` is never read; levels are checked later
-/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`. `adj`'s two port
-/// adjustments are applied before the party is distributed, so a benched
-/// member's 60% share is 60% of the already-adjusted amount.
-pub fn exp_distributor(
+/// Every character eligible for a gain (a party member, from its
+/// `ccChar`'s record, unless dead or level 99; one out of the party, from
+/// the save, only when flagged in both `partyMemberFlag` and
+/// `partyMemberExp`, also unless level 99) gets whatever `gain(member's
+/// level, in_party)` comes to, stored the same way either way. Shared by
+/// [`exp_distributor`] and [`bonus_distributor`] (port addition, not in
+/// the original game): the two differ only in how a gain is computed, not
+/// in who gets one or how it is kept.
+fn distribute(
     t: &Tables,
     scene: &mut Scene,
     party: &Party,
     save: &mut SaveData,
-    level: i16,
-    count: u32,
-    adj: Adjustments,
+    gain: impl Fn(i16, bool) -> i32,
 ) -> Vec<ExpGain> {
-    let least = if t.volume.first() { 1 } else { 2 };
-    let e = save.i16(SAVE_EROSION).wrapping_sub((count % 3 + least) as i16);
-    save.set_i16(SAVE_EROSION, if e < 0 { 0 } else { e });
     let mut out = Vec::new();
     for i in 0..t.chars.len() as i32 {
         let n = party.slot_of(i);
@@ -215,7 +178,7 @@ pub fn exp_distributor(
             if p.base.level >= 99 {
                 continue;
             }
-            let g = exp_for_kill(t, level, p.base.level, true, adj);
+            let g = gain(p.base.level, true);
             p.base.exp = p.base.exp.wrapping_add(g as i16);
             out.push(ExpGain { id: i, exp: g, in_party: true });
         } else {
@@ -227,7 +190,7 @@ pub fn exp_distributor(
             if p.base.level >= 99 {
                 continue;
             }
-            let g = exp_for_kill(t, level, p.base.level, false, adj);
+            let g = gain(p.base.level, false);
             p.base.exp = p.base.exp.wrapping_add(g as i16);
             let at = piney_data::save::by_id::spc_param(i as usize) + 0x10;
             save.set_i16(at, p.base.exp);
@@ -235,6 +198,43 @@ pub fn exp_distributor(
         }
     }
     out
+}
+
+/// `ccExpDistributor(level)` (gcmn 0x00571290), once per kill: the
+/// infection falls by `count % 3 + 2` (1 less in Japan's Vol. 1, gcmn
+/// 0x0051f450; not below 0), then each of the 18
+/// characters (21 from Mutation on) gains [`exp_for_kill`] ([`distribute`]).
+/// The enemy table's own `exp` is never read; levels are checked later
+/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`. `room_scale_pct` is
+/// applied before the party is distributed, so a benched member's 60%
+/// share is 60% of the already-scaled amount.
+pub fn exp_distributor(
+    t: &Tables,
+    scene: &mut Scene,
+    party: &Party,
+    save: &mut SaveData,
+    level: i16,
+    count: u32,
+    room_scale_pct: i32,
+) -> Vec<ExpGain> {
+    let least = if t.volume.first() { 1 } else { 2 };
+    let e = save.i16(SAVE_EROSION).wrapping_sub((count % 3 + least) as i16);
+    save.set_i16(SAVE_EROSION, if e < 0 { 0 } else { e });
+    distribute(t, scene, party, save, |member_level, in_party| {
+        exp_for_kill(t, level, member_level, in_party, room_scale_pct)
+    })
+}
+
+/// [`RunExp::bonus`] as a lump sum (port addition, not in the original
+/// game), granted the same way a kill's own experience is ([`distribute`]):
+/// the full amount to each party member, 60% to one sharing it from
+/// outside the party. Does not touch the infection, since it is not a
+/// kill. `bonus` 0 or less distributes nothing.
+pub fn bonus_distributor(t: &Tables, scene: &mut Scene, party: &Party, save: &mut SaveData, bonus: i32) -> Vec<ExpGain> {
+    if bonus <= 0 {
+        return Vec::new();
+    }
+    distribute(t, scene, party, save, |_, in_party| if in_party { bonus } else { cdiv(bonus * 60, 100) })
 }
 
 /// `ccSaveData::AddLvErosion(n, factor)` (main 0x001787a0): the infection
@@ -417,41 +417,27 @@ mod tests {
     #[test]
     fn exp_table_clamps() {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
-        let none = Adjustments::default();
-        assert_eq!(exp_for_kill(&t, 50, 1, true, none), 200);
-        assert_eq!(exp_for_kill(&t, 1, 50, true, none), 0);
-        assert_eq!(exp_for_kill(&t, 5, 5, true, none), 100);
-        assert_eq!(exp_for_kill(&t, 5, 5, false, none), 60);
-    }
-
-    #[test]
-    fn chain_kill_bonus_escalates_and_resets() {
-        let mut c = ChainKill::default();
-        assert_eq!(c.register_kill(0), 0); // 1st kill of a chain: no bonus
-        assert_eq!(c.register_kill(100), 10); // within the window: 2nd
-        assert_eq!(c.register_kill(200), 20); // 3rd
-        assert_eq!(c.register_kill(300), 30); // 4th and on: capped
-        assert_eq!(c.register_kill(300 + ChainKill::WINDOW_TICKS + 1), 0); // too far apart: resets
-    }
-
-    #[test]
-    fn exp_for_kill_applies_chain_bonus() {
-        let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
-        // Same-level kill: base 100. +10% chain bonus -> 110 in party, 66 out (60% of 110).
-        let bonus = Adjustments { chain_bonus_pct: 10, ..Adjustments::default() };
-        assert_eq!(exp_for_kill(&t, 5, 5, true, bonus), 110);
-        assert_eq!(exp_for_kill(&t, 5, 5, false, bonus), 66);
+        assert_eq!(exp_for_kill(&t, 50, 1, true, 100), 200);
+        assert_eq!(exp_for_kill(&t, 1, 50, true, 100), 0);
+        assert_eq!(exp_for_kill(&t, 5, 5, true, 100), 100);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, 100), 60);
     }
 
     #[test]
     fn exp_for_kill_applies_room_repeat_scale() {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
-        // Same-level kill: base 100. Already-cleared room (50%) -> 50; combined
-        // with a +10% chain bonus (110) scaled to 50% -> 55.
-        let repeat = Adjustments { room_scale_pct: ClearedRooms::REPEAT_PCT, ..Adjustments::default() };
-        assert_eq!(exp_for_kill(&t, 5, 5, true, repeat), 50);
-        let both = Adjustments { chain_bonus_pct: 10, room_scale_pct: ClearedRooms::REPEAT_PCT };
-        assert_eq!(exp_for_kill(&t, 5, 5, true, both), 55);
+        // Same-level kill: base 100. Already-cleared room (50%) -> 50.
+        assert_eq!(exp_for_kill(&t, 5, 5, true, ClearedRooms::REPEAT_PCT), 50);
+    }
+
+    #[test]
+    fn run_exp_turns_a_percent_of_the_visit_into_a_lump_sum() {
+        let mut r = RunExp::default();
+        r.add(100);
+        r.add(150);
+        assert_eq!(r.bonus(0), 0); // off: exactly the game's own pacing
+        assert_eq!(r.bonus(20), 50); // 20% of 250
+        assert_eq!(r.bonus(100), 250);
     }
 
     #[test]
