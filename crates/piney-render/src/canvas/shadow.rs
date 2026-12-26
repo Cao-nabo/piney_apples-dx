@@ -433,11 +433,22 @@ impl ShadowGpu {
     /// Run `pass` over the frame.
     pub fn run(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder, target: Target, pass: &ShadowPass) {
         let Target { frame, depth: frame_depth, size: frame_size, scale } = target;
-        let (w, h) = (u32::from(pass.width), u32::from(pass.height));
         let [x0, y0, x1, y1] = pass.rect;
-        if w == 0 || h == 0 || x1 <= x0 || y1 <= y0 {
+        if pass.width == 0 || pass.height == 0 || x1 <= x0 || y1 <= y0 {
             return;
         }
+        // DX addition, not upstream: the disc's own packet sizes this
+        // pass's buffer in PS2 pixels; scaling it by the frame's own
+        // render scale keeps it as crisp as everything else drawn into a
+        // supersampled frame, instead of a fixed low resolution bilinearly
+        // stretched across a much bigger one. Only the buffers themselves
+        // and the uniform's own `size` (which the Z copy and composite
+        // shaders address them by) take the bigger size: `to_clip`'s own
+        // vertices are in the disc's original, unscaled pixel space, so
+        // it keeps dividing by that (clip space itself does not care how
+        // big the buffer it ends up rasterised into actually is).
+        let (sw, sh) = (u32::from(pass.width), u32::from(pass.height));
+        let (w, h) = (sw * scale, sh * scale);
         let uniform = |alpha: u8| Spaced {
             uniform: Uniform {
                 rect: pass.rect,
@@ -457,7 +468,7 @@ impl ShadowGpu {
         let to_clip = |x: f32, y: f32, z: f32| {
             // Half-scale Z: see the count shader.
             let z = z.clamp(0.0, 4_294_967_295.0) / 8_589_934_592.0;
-            [x / (w as f32 / 2.0) - 1.0, 1.0 - y / (h as f32 / 2.0), z, 1.0]
+            [x / (sw as f32 / 2.0) - 1.0, 1.0 - y / (sh as f32 / 2.0), z, 1.0]
         };
         // The GS takes a pixel whose corner is inside; wgpu, whose centre is:
         // half a pixel over.
