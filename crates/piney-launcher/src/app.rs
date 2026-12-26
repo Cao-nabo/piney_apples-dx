@@ -1246,7 +1246,7 @@ impl Launcher {
             (Focus::Section(g), Action::Right | Action::Choose) => self.jump_to(g),
             (Focus::Section(_), Action::Back) => self.focus = Focus::Pages,
             (Focus::Section(_), _) => {}
-            (Focus::RepoLink, Action::Choose) => cx.open_url(report::REPO),
+            (Focus::RepoLink, Action::Choose) => cx.open_url(report::DX_REPO),
             (Focus::RepoLink, Action::Up | Action::Back) => self.focus = Focus::Pages,
             (Focus::RepoLink, _) => {}
             (Focus::On(Target::ConfirmReset(_) | Target::CancelReset), Action::Back) => {
@@ -1821,7 +1821,7 @@ impl Launcher {
                     .flex()
                     .flex_col()
                     .mb(by(8., 14., 32.))
-                    .child(div().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("piney apples"))
+                    .child(div().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("piney apples DX"))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -1869,28 +1869,48 @@ impl Launcher {
             )
     }
 
-    /// The repository's quiet link at the foot of the column.
+    /// The repositories' quiet links at the foot of the column: this
+    /// fork's own first (DX addition, not upstream), then the original's
+    /// it is credited from.
     fn repo_link(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.show_focus && self.focus == Focus::RepoLink && self.finder.is_none();
         div()
-            .id("repo-link")
-            .mt(px(if compact { 4. } else { 8. }))
-            .mb(px(if compact { 4. } else { 12. }))
-            .px_3()
-            .py(px(if compact { 4. } else { 6. }))
-            .rounded_md()
             .flex()
             .flex_col()
-            .cursor_pointer()
-            .border_2()
-            .border_color(if focused { theme::focus() } else { theme::clear() })
-            .hover(|s| s.bg(theme::hover()))
-            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("GitHub"))
-            .child(div().text_size(px(12.)).text_color(theme::muted_light()).child("Toyz/piney_apples"))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.show_focus = false;
-                cx.open_url(report::REPO);
-            }))
+            .mt(px(if compact { 4. } else { 8. }))
+            .mb(px(if compact { 4. } else { 12. }))
+            .child(
+                div()
+                    .id("repo-link")
+                    .px_3()
+                    .py(px(if compact { 4. } else { 6. }))
+                    .rounded_md()
+                    .flex()
+                    .flex_col()
+                    .cursor_pointer()
+                    .border_2()
+                    .border_color(if focused { theme::focus() } else { theme::clear() })
+                    .hover(|s| s.bg(theme::hover()))
+                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("GitHub"))
+                    .child(div().text_size(px(12.)).text_color(theme::muted_light()).child("Cao-nabo/piney_apples-dx"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.show_focus = false;
+                        cx.open_url(report::DX_REPO);
+                    })),
+            )
+            .child(
+                div()
+                    .id("upstream-repo-link")
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::hover()))
+                    .text_size(px(11.))
+                    .text_color(theme::muted_light())
+                    .child("Credit to the original: Toyz/piney_apples")
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.open_url(report::REPO))),
+            )
     }
 
     fn title_bar(&self) -> AnyElement {

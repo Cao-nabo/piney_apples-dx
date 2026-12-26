@@ -9,11 +9,16 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 /// The repository, its releases (for updates), its issues and the
-/// new-issue page. Opened in the browser only when the player asks.
+/// new-issue page. Opened in the browser only when the player asks. Bug
+/// reports and update checks go to the original project upstream, not
+/// this fork: an engine bug is upstream's to fix either way.
 pub const REPO: &str = "https://github.com/Toyz/piney_apples";
 pub const RELEASES: &str = "https://github.com/Toyz/piney_apples/releases";
 pub const ISSUES: &str = "https://github.com/Toyz/piney_apples/issues";
 pub const NEW_ISSUE: &str = "https://github.com/Toyz/piney_apples/issues/new";
+/// DX addition, not upstream: this fork's own repository, credited above
+/// the original's in the sidebar.
+pub const DX_REPO: &str = "https://github.com/Cao-nabo/piney_apples-dx";
 /// The most of a report a URL carries (browsers and GitHub cut longer).
 const URL_BODY_MAX: usize = 6000;
 

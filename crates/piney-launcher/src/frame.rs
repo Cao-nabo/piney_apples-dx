@@ -198,7 +198,7 @@ fn drag_area(mac: bool) -> impl IntoElement {
                 }
             })
         })
-        .child("piney apples")
+        .child("piney apples DX")
 }
 
 /// The title bar. `on_close` is the launcher's close, which asks first

@@ -240,7 +240,7 @@ fn window(program: PathBuf, places: Places, add: Vec<PathBuf>, page: app::Page) 
             // Our own frame (frame.rs): the system's bar made transparent
             // (Windows, macOS) or left out (Linux, client decorations).
             titlebar: Some(TitlebarOptions {
-                title: Some("piney apples".into()),
+                title: Some("piney apples DX".into()),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(12.), px(10.))),
             }),
