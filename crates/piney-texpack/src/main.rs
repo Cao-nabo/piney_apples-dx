@@ -4,7 +4,7 @@
 //! steps, with the upscale (which needs a real GPU) by hand in between:
 //!
 //! ```sh
-//! piney-texpack extract DATA.BIN OUT_DIR [--min PIXELS]
+//! piney-texpack extract DISC.iso OUT_DIR [--min PIXELS]
 //! # upscale every PNG in OUT_DIR in place with realesrgan-ncnn-vulkan,
 //! # same filenames, same folder
 //! piney-texpack pack OUT_DIR TEXPACK_DIR
@@ -14,7 +14,7 @@
 //! `piney-launcher`'s texture upscale option runs):
 //!
 //! ```sh
-//! piney-texpack run DATA.BIN REALESRGAN_BIN MODEL SCALE TEXPACK_DIR [--min PIXELS]
+//! piney-texpack run DISC.iso REALESRGAN_BIN MODEL SCALE TEXPACK_DIR [--min PIXELS]
 //! ```
 //!
 //! A texpack is a folder of `<file>_<texture>_<clut>.tex` files, one per
@@ -28,11 +28,12 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use piney_data::archive::Archive;
+use piney_data::archive::{Archive, Origin};
 use piney_data::ccs::Ccs;
+use piney_data::iso::Iso;
 use piney_data::texture::{self, flip_rows};
 
-const USAGE: &str = "usage: piney-texpack extract DATA.BIN OUT_DIR [--min PIXELS] | pack OUT_DIR TEXPACK_DIR | run DATA.BIN REALESRGAN_BIN MODEL SCALE TEXPACK_DIR [--min PIXELS]";
+const USAGE: &str = "usage: piney-texpack extract DISC.iso OUT_DIR [--min PIXELS] | pack OUT_DIR TEXPACK_DIR | run DISC.iso REALESRGAN_BIN MODEL SCALE TEXPACK_DIR [--min PIXELS]";
 
 /// `say TEXT` and `done`/`failed TEXT`, the same two lines of
 /// `piney-launcher`'s own build subprocess protocol
@@ -70,10 +71,13 @@ fn main() -> std::process::ExitCode {
 
 /// Decode every CCS texture `min` pixels a side and up to a PNG in
 /// `out_dir`, plus a manifest of `name width height` lines. Returns
-/// (extracted, skipped-as-too-small).
-fn extract_impl(data_bin: &Path, out_dir: &Path, min: u32) -> (u32, u32) {
+/// (extracted, skipped-as-too-small). `disc` is a `.iso` disc image — the
+/// same one `piney-build`/the game itself reads `DATA/DATA.BIN` from, no
+/// separate extraction needed.
+fn extract_impl(disc: &Path, out_dir: &Path, min: u32) -> (u32, u32) {
     fs::create_dir_all(out_dir).expect("create OUT_DIR");
-    let arc = Archive::new(fs::read(data_bin).expect("read DATA.BIN")).expect("parse DATA.BIN archive");
+    let mut iso = Iso::open(disc).expect("open the disc image");
+    let arc = Archive::read(&mut iso, &Origin::Data).expect("read DATA/DATA.BIN off the disc");
     let mut manifest = String::new();
     let (mut count, mut skipped) = (0u32, 0u32);
     for m in arc.members() {
@@ -105,7 +109,7 @@ fn extract_impl(data_bin: &Path, out_dir: &Path, min: u32) -> (u32, u32) {
 }
 
 fn extract(mut args: impl Iterator<Item = String>) {
-    let data_bin = args.next().unwrap_or_else(|| usage_exit());
+    let disc = args.next().unwrap_or_else(|| usage_exit());
     let out_dir = args.next().unwrap_or_else(|| usage_exit());
     let mut min = DEFAULT_MIN;
     while let Some(a) = args.next() {
@@ -113,7 +117,7 @@ fn extract(mut args: impl Iterator<Item = String>) {
             min = args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| usage_exit());
         }
     }
-    let (count, skipped) = extract_impl(Path::new(&data_bin), Path::new(&out_dir), min);
+    let (count, skipped) = extract_impl(Path::new(&disc), Path::new(&out_dir), min);
     println!("{count} textures extracted ({min}px and up), {skipped} skipped as smaller than that");
     println!();
     println!("Next: upscale every PNG in {out_dir} in place with realesrgan-ncnn-vulkan");
@@ -169,7 +173,7 @@ fn pack(mut args: impl Iterator<Item = String>) {
 /// [`say`]) for the same reader `piney-launcher` already has for its main
 /// disc build.
 fn run(mut args: impl Iterator<Item = String>) -> std::process::ExitCode {
-    let data_bin = args.next().unwrap_or_else(|| usage_exit());
+    let disc = args.next().unwrap_or_else(|| usage_exit());
     let engine = args.next().unwrap_or_else(|| usage_exit());
     let model = args.next().unwrap_or_else(|| usage_exit());
     let scale = args.next().unwrap_or_else(|| usage_exit());
@@ -188,7 +192,7 @@ fn run(mut args: impl Iterator<Item = String>) -> std::process::ExitCode {
     };
 
     say("Finding textures to upscale...");
-    let (count, skipped) = extract_impl(Path::new(&data_bin), &extracted_dir, min);
+    let (count, skipped) = extract_impl(Path::new(&disc), &extracted_dir, min);
     say(&format!("{count} textures found ({min}px and up), {skipped} skipped as too small"));
     fs::create_dir_all(&upscaled_dir).expect("create scratch upscaled dir");
 
