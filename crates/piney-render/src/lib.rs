@@ -20,6 +20,8 @@ pub mod gpu;
 mod present;
 #[cfg(feature = "gpu")]
 mod renderer;
+#[cfg(feature = "gpu")]
+pub mod texpack;
 
 pub use assets::Assets;
 pub use frame::*;

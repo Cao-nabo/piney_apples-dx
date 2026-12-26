@@ -4,13 +4,15 @@
 [Toyz/piney_apples](https://github.com/Toyz/piney_apples) with a DX
 gameplay pass on top of the original engine port:
 
-- A rebalanced late-game XP curve
 - A chain-kill bonus (escalating XP for back-to-back kills within ~8 seconds)
 - An anti-grind-loop reduction (half XP for re-clearing a room you already
   cleared this visit)
 - Snappier combat (faster attack recovery)
 - Groundwork for a future "golden chest" reward tied to how thoroughly you
   explore a dungeon
+- Optional AI-upscaled textures ([docs/dx/TEXTURES.md](docs/dx/TEXTURES.md)),
+  via a new `piney-texpack` tool — your own disc's textures only, not shipped
+  here
 
 All of it lives on the `dx` branch and is additive on top of
 the original engine — nothing here changes what the original project does;

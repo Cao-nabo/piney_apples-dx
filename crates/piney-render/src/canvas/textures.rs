@@ -142,7 +142,10 @@ impl Textures {
             return None;
         }
         let TexKey::Ccs { file, texture, clut } = key else { return None };
-        let Some(img) = assets.image(file, *texture, *clut) else {
+        // DX addition, not upstream: an upscaled replacement from a
+        // texpack, if one is configured and has this texture.
+        let img = crate::texpack::load(file, *texture, *clut);
+        let Some(img) = img.or_else(|| assets.image(file, *texture, *clut)) else {
             tracing::warn!("gs: no texture {texture} / clut {clut} in {file}");
             self.missing.insert(key.clone());
             return None;
