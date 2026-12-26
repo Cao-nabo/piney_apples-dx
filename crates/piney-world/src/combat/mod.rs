@@ -2329,9 +2329,11 @@ impl Combat {
         }
         let (floor, block) = (self.ctrl.floor, self.ctrl.block);
         for level in exps {
-            let chain_bonus_pct = self.chain.register_kill(x.count);
-            let room_scale_pct = self.cleared_rooms.scale_pct(floor, block);
-            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, chain_bonus_pct, room_scale_pct) {
+            let adj = exp::Adjustments {
+                chain_bonus_pct: self.chain.register_kill(x.count),
+                room_scale_pct: self.cleared_rooms.scale_pct(floor, block),
+            };
+            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, adj) {
                 self.shows.push(Show::Exp(g));
             }
             if crate::world::room_clear(&self.ctrl, &self.foes, floor, block) {

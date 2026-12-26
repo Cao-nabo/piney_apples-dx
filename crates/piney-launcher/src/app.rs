@@ -188,6 +188,9 @@ enum Target {
     UpdateSkip,
     /// The update check on or off.
     UpdateCheck,
+    /// DX addition, not upstream: whether a build also upscales its
+    /// textures with Real-ESRGAN.
+    TextureUpscale,
     KeepBuilding,
     StopAndClose,
     /// The Database page: a volume, a tab, the filter, the keywords'
@@ -245,6 +248,8 @@ enum Block {
     Heading(Group),
     Setting(Key),
     UpdateCheck,
+    /// DX addition, not upstream.
+    TextureUpscale,
     Saves,
     SavesMove,
     ImportSaves,
@@ -327,6 +332,9 @@ pub struct Launcher {
     page: Page,
     banner: Option<Banner>,
     job: Option<BuildJob>,
+    /// DX addition, not upstream: a texture upscale running after a build
+    /// Settings asked to upscale.
+    upscale_job: Option<crate::upscale_job::UpscaleJob>,
     /// What the running build is for: discs added, or an update.
     job_kind: JobKind,
     /// Whose build it is: a build is of one region.
@@ -434,6 +442,7 @@ impl Launcher {
             page: Page::Library,
             banner: None,
             job: None,
+            upscale_job: None,
             job_kind: JobKind::Discs,
             job_region: Region::America,
             build_again: false,
@@ -638,6 +647,26 @@ impl Launcher {
                 let next = Region::ALL.iter().position(|&r| r == self.job_region).map_or(0, |i| i + 1);
                 self.auto_rebuild(&Region::ALL[next..]);
             }
+            // DX addition, not upstream: a build finishing is also when a
+            // texture upscale starts, if Settings asked for one.
+            if done && self.config.texture_upscale && self.upscale_job.is_none() {
+                self.start_texture_upscale();
+            }
+        }
+        // DX addition, not upstream.
+        if let Some(outcome) = self.upscale_job.as_mut().and_then(crate::upscale_job::UpscaleJob::finished) {
+            self.upscale_job = None;
+            self.note(&format!("texture upscale ended: {outcome:?}"));
+            self.banner = match &outcome {
+                Outcome::Done => banner(Tone::Good, "Textures upscaled. They are used from your next launch."),
+                Outcome::Cancelled => None,
+                Outcome::Failed(e) => banner(Tone::Bad, format!("Texture upscale failed: {e}")),
+            };
+        } else if let Some(job) = &self.upscale_job {
+            let line = job.snapshot().line;
+            if !line.is_empty() {
+                self.banner = banner(Tone::Note, line);
+            }
         }
         match &mut self.game {
             Some(Game::Ours(p)) => {
@@ -724,6 +753,25 @@ impl Launcher {
         let inputs = self.library.build_inputs(r);
         self.start_build(r, inputs, JobKind::Discs);
         self.build_again = self.job.is_some() && waiting.len() > 1;
+    }
+
+    /// DX addition, not upstream: a texture upscale of Infection's disc
+    /// (the shared UI/font art; every volume's own textures is later
+    /// work), if its disc is known and `piney-texpack` is beside this
+    /// program.
+    fn start_texture_upscale(&mut self) {
+        let Some(disc) = self.library.disc(Volume::Inf).map(|d| d.path.clone()) else {
+            self.note("texture upscale: Infection's disc is not known, skipped");
+            return;
+        };
+        let exe_suffix = if cfg!(windows) { ".exe" } else { "" };
+        let texpack_bin = self.program.with_file_name(format!("piney-texpack{exe_suffix}"));
+        if !texpack_bin.exists() {
+            self.note(&format!("texture upscale: no {} beside the program, skipped", texpack_bin.display()));
+            return;
+        }
+        self.note("texture upscale: started");
+        self.upscale_job = Some(crate::upscale_job::UpscaleJob::start(texpack_bin, disc, self.places.clone()));
     }
 
     /// Images the player gave (folders: their `.iso` files), each checked
@@ -1017,6 +1065,7 @@ impl Launcher {
             Block::Setting(k) => vec![Target::Setting(k)],
             Block::Update => vec![Target::UpdateGet, Target::UpdateSkip],
             Block::UpdateCheck => vec![Target::UpdateCheck],
+            Block::TextureUpscale => vec![Target::TextureUpscale],
             Block::Saves if game_mode() => vec![Target::ResetSaves],
             Block::Saves => vec![Target::ChangeSaves, Target::OpenSaves, Target::ResetSaves],
             Block::ImportSaves => vec![Target::Import(None)],
@@ -1293,7 +1342,7 @@ impl Launcher {
                 Some((RowAction::Add(_), true)) => self.system_dialog(Dialog::Discs, cx),
                 _ => {}
             },
-            Target::Setting(_) | Target::UpdateCheck => self.change_option(t, None),
+            Target::Setting(_) | Target::UpdateCheck | Target::TextureUpscale => self.change_option(t, None),
             Target::Rule(_) | Target::RuleSetting(..) => self.change_rule(t, None),
             Target::RulesReset => self.reset_rules(),
             Target::Clear(k) if settings_page::is_button(k) => self.bind(k, Value::Button(None)),
@@ -1855,6 +1904,7 @@ impl Launcher {
             Block::Setting(k) => self.setting_row(k, cx),
             Block::Update => self.update_view(cx),
             Block::UpdateCheck => self.update_check_row(cx),
+            Block::TextureUpscale => self.texture_upscale_row(cx),
             Block::Saves => self.saves_view(cx),
             Block::SavesMove => self.saves_move_view(cx),
             Block::ImportSaves => self.import_row(cx),

@@ -62,24 +62,31 @@ impl Party {
     }
 }
 
+/// The port's two XP adjustments for one kill, bundled into one argument
+/// (not in the original game): [`Self::chain_bonus_pct`] (0 for none; see
+/// [`ChainKill`]) and [`Self::room_scale_pct`] (100 for none; see
+/// [`ClearedRooms`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Adjustments {
+    pub chain_bonus_pct: i32,
+    pub room_scale_pct: i32,
+}
+
+impl Default for Adjustments {
+    fn default() -> Adjustments {
+        Adjustments { chain_bonus_pct: 0, room_scale_pct: 100 }
+    }
+}
+
 /// Experience one kill gives a member: `expCalcTbl[clamp(enemy level -
-/// member level, -10, 10) + 10]`, raised by `chain_bonus_pct` percent (the
-/// chain-kill bonus, port addition, 0 for none), then scaled to
-/// `room_scale_pct` percent (the anti-grind-loop reduction, port
-/// addition, 100 for none; see [`ClearedRooms`]), then 60% for a member
-/// out of the party.
-pub fn exp_for_kill(
-    t: &Tables,
-    enemy_level: i16,
-    level: i16,
-    in_party: bool,
-    chain_bonus_pct: i32,
-    room_scale_pct: i32,
-) -> i32 {
+/// member level, -10, 10) + 10]`, raised by `adj.chain_bonus_pct` percent,
+/// then scaled to `adj.room_scale_pct` percent, then 60% for a member out
+/// of the party.
+pub fn exp_for_kill(t: &Tables, enemy_level: i16, level: i16, in_party: bool, adj: Adjustments) -> i32 {
     let d = (i32::from(enemy_level) - i32::from(level)).clamp(-10, 10);
     let e = i32::from(t.exp_calc[(d + 10) as usize]);
-    let e = e + cdiv(e * chain_bonus_pct, 100);
-    let e = cdiv(e * room_scale_pct, 100);
+    let e = e + cdiv(e * adj.chain_bonus_pct, 100);
+    let e = cdiv(e * adj.room_scale_pct, 100);
     if in_party { e } else { cdiv(e * 60, 100) }
 }
 
@@ -178,12 +185,9 @@ pub struct ExpGain {
 /// record) unless dead or level 99, one out of the party (from the save)
 /// only when flagged in both `partyMemberFlag` and `partyMemberExp`. The
 /// enemy table's own `exp` is never read; levels are checked later
-/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`. `chain_bonus_pct` is
-/// the port's chain-kill bonus for this kill (0 for none; see
-/// [`ChainKill`]) and `room_scale_pct` its anti-grind-loop scale (100 for
-/// none; see [`ClearedRooms`]) — both applied before the party is
-/// distributed, so a benched member's 60% share is 60% of the
-/// already-adjusted amount.
+/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`. `adj`'s two port
+/// adjustments are applied before the party is distributed, so a benched
+/// member's 60% share is 60% of the already-adjusted amount.
 pub fn exp_distributor(
     t: &Tables,
     scene: &mut Scene,
@@ -191,8 +195,7 @@ pub fn exp_distributor(
     save: &mut SaveData,
     level: i16,
     count: u32,
-    chain_bonus_pct: i32,
-    room_scale_pct: i32,
+    adj: Adjustments,
 ) -> Vec<ExpGain> {
     let least = if t.volume.first() { 1 } else { 2 };
     let e = save.i16(SAVE_EROSION).wrapping_sub((count % 3 + least) as i16);
@@ -210,7 +213,7 @@ pub fn exp_distributor(
             if p.base.level >= 99 {
                 continue;
             }
-            let g = exp_for_kill(t, level, p.base.level, true, chain_bonus_pct, room_scale_pct);
+            let g = exp_for_kill(t, level, p.base.level, true, adj);
             p.base.exp = p.base.exp.wrapping_add(g as i16);
             out.push(ExpGain { id: i, exp: g, in_party: true });
         } else {
@@ -222,7 +225,7 @@ pub fn exp_distributor(
             if p.base.level >= 99 {
                 continue;
             }
-            let g = exp_for_kill(t, level, p.base.level, false, chain_bonus_pct, room_scale_pct);
+            let g = exp_for_kill(t, level, p.base.level, false, adj);
             p.base.exp = p.base.exp.wrapping_add(g as i16);
             let at = piney_data::save::by_id::spc_param(i as usize) + 0x10;
             save.set_i16(at, p.base.exp);
@@ -412,10 +415,11 @@ mod tests {
     #[test]
     fn exp_table_clamps() {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
-        assert_eq!(exp_for_kill(&t, 50, 1, true, 0, 100), 200);
-        assert_eq!(exp_for_kill(&t, 1, 50, true, 0, 100), 0);
-        assert_eq!(exp_for_kill(&t, 5, 5, true, 0, 100), 100);
-        assert_eq!(exp_for_kill(&t, 5, 5, false, 0, 100), 60);
+        let none = Adjustments::default();
+        assert_eq!(exp_for_kill(&t, 50, 1, true, none), 200);
+        assert_eq!(exp_for_kill(&t, 1, 50, true, none), 0);
+        assert_eq!(exp_for_kill(&t, 5, 5, true, none), 100);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, none), 60);
     }
 
     #[test]
@@ -432,8 +436,9 @@ mod tests {
     fn exp_for_kill_applies_chain_bonus() {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
         // Same-level kill: base 100. +10% chain bonus -> 110 in party, 66 out (60% of 110).
-        assert_eq!(exp_for_kill(&t, 5, 5, true, 10, 100), 110);
-        assert_eq!(exp_for_kill(&t, 5, 5, false, 10, 100), 66);
+        let bonus = Adjustments { chain_bonus_pct: 10, ..Adjustments::default() };
+        assert_eq!(exp_for_kill(&t, 5, 5, true, bonus), 110);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, bonus), 66);
     }
 
     #[test]
@@ -441,8 +446,10 @@ mod tests {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
         // Same-level kill: base 100. Already-cleared room (50%) -> 50; combined
         // with a +10% chain bonus (110) scaled to 50% -> 55.
-        assert_eq!(exp_for_kill(&t, 5, 5, true, 0, ClearedRooms::REPEAT_PCT), 50);
-        assert_eq!(exp_for_kill(&t, 5, 5, true, 10, ClearedRooms::REPEAT_PCT), 55);
+        let repeat = Adjustments { room_scale_pct: ClearedRooms::REPEAT_PCT, ..Adjustments::default() };
+        assert_eq!(exp_for_kill(&t, 5, 5, true, repeat), 50);
+        let both = Adjustments { chain_bonus_pct: 10, room_scale_pct: ClearedRooms::REPEAT_PCT };
+        assert_eq!(exp_for_kill(&t, 5, 5, true, both), 55);
     }
 
     #[test]

@@ -18,6 +18,9 @@ const SKIP_VERSION: &str = "skip_version";
 const REGION: &str = "region";
 /// [`REGION`]'s word for Japan; America is the default.
 const JAPAN: &str = "japan";
+/// DX addition, not upstream: whether a build also upscales its textures
+/// with Real-ESRGAN.
+const TEXTURE_UPSCALE: &str = "texture_upscale";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -30,11 +33,20 @@ pub struct Config {
     /// Whose discs the Library shows, when the player has more than one
     /// region's.
     pub region: Region,
+    /// DX addition, not upstream: off by default — a build also makes a
+    /// texpack of its textures, AI-upscaled with Real-ESRGAN.
+    pub texture_upscale: bool,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { save_folder: None, check_for_updates: true, skip_version: None, region: Region::America }
+        Config {
+            save_folder: None,
+            check_for_updates: true,
+            skip_version: None,
+            region: Region::America,
+            texture_upscale: false,
+        }
     }
 }
 
@@ -60,6 +72,7 @@ impl Config {
                 Some(JAPAN) => Region::Japan,
                 _ => Region::America,
             },
+            texture_upscale: value(TEXTURE_UPSCALE).is_some_and(|v| v == "true"),
         }
     }
 
@@ -76,6 +89,9 @@ impl Config {
         }
         if self.region == Region::Japan {
             t.push_str(&format!("{REGION} = {}\n", quote(JAPAN)));
+        }
+        if self.texture_upscale {
+            t.push_str(&format!("{TEXTURE_UPSCALE} = true\n"));
         }
         t
     }
@@ -208,6 +224,10 @@ mod tests {
         };
         quiet.store(&places).unwrap();
         assert_eq!(Config::load(&places), quiet);
+        assert!(!Config::default().texture_upscale);
+        let upscaling = Config { texture_upscale: true, ..Config::default() };
+        upscaling.store(&places).unwrap();
+        assert_eq!(Config::load(&places), upscaling);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

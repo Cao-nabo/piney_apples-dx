@@ -120,7 +120,12 @@ impl Launcher {
                     b.extend(self.saves_move.is_some().then_some(Block::SavesMove));
                     b.push(Block::ImportSaves);
                 }
-                Group::Updates => b.push(Block::UpdateCheck),
+                // DX addition, not upstream: the texture upscale row lives
+                // in the same section as the update check.
+                Group::Updates => {
+                    b.push(Block::UpdateCheck);
+                    b.push(Block::TextureUpscale);
+                }
             }
         }
         b
@@ -258,6 +263,15 @@ impl Launcher {
                 let on = step.unwrap_or(!self.config.check_for_updates);
                 if on != self.config.check_for_updates {
                     self.config.check_for_updates = on;
+                    self.store_config();
+                }
+                Ok(())
+            }
+            // DX addition, not upstream.
+            Target::TextureUpscale => {
+                let on = step.unwrap_or(!self.config.texture_upscale);
+                if on != self.config.texture_upscale {
+                    self.config.texture_upscale = on;
                     self.store_config();
                 }
                 Ok(())
@@ -503,6 +517,19 @@ impl Launcher {
             Some(Target::UpdateCheck),
             "Check for a new version at start",
             "Asks GitHub for the newest version's number once; nothing is downloaded or sent.",
+            control,
+        )
+    }
+
+    /// DX addition, not upstream: the texture upscale row, changeable any
+    /// time (it only acts on the next build).
+    pub(super) fn texture_upscale_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let control = self.switch(Target::TextureUpscale, self.config.texture_upscale, true, cx);
+        self.row(
+            Some(Target::TextureUpscale),
+            "Upscale textures with AI (Real-ESRGAN)",
+            "Redraws the game's textures larger on your next build, once, with Real-ESRGAN (downloaded the \
+             first time). Your discs and the game's own files are never changed; needs a Vulkan graphics card.",
             control,
         )
     }
