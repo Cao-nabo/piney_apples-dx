@@ -28,6 +28,11 @@ struct GpuTex {
     groups: Vec<wgpu::BindGroup>,
     /// The last frame a run-time upload was in.
     last_used: u64,
+    /// DX addition, not upstream: a [`Shape::Prim`](crate::Shape::Prim)'s
+    /// own texel coordinates count against the disc's own texture size,
+    /// not this one's — equal to it unless a texpack's replacement is a
+    /// different size. See [`Textures::size`].
+    stock_size: (u32, u32),
 }
 
 impl GpuTex {
@@ -135,32 +140,45 @@ impl Textures {
     /// A kept texture's size, a file's uploaded on first use; None where
     /// the file has no such texture. `texel_addressed`: a [`Shape::Prim`]
     /// draw's own texel coordinates count against this size (DX addition,
-    /// not upstream: it is why such a draw never takes a texpack's
-    /// replacement — see [`crate::texpack`]'s own doc comment). Whichever
-    /// kind of draw asks for a key first decides it for as long as it
-    /// stays held; no file in this game's data is known to use the same
-    /// key both ways, so this has not come up in practice.
+    /// not upstream — see [`crate::texpack`]'s own doc comment), so such a
+    /// draw gets the disc's own stock size back (`GpuTex::stock_size`)
+    /// however big a texpack's replacement actually is: the GPU texture
+    /// bound is the bigger one (sharper, if a texpack has it), but what
+    /// this reports to normalise the draw's own texel coordinates stays
+    /// the size they were always counted against, so they still land on
+    /// the right part of it. Whichever kind of draw asks for a key first
+    /// decides what GPU texture is bound for as long as it stays held; no
+    /// file in this game's data is known to use the same key both ways,
+    /// so this has not come up in practice.
     pub(super) fn size(&mut self, gpu: &Gpu, assets: &mut Assets, key: &TexKey, texel_addressed: bool) -> Option<(u32, u32)> {
         if let Some(t) = self.held.get(key) {
-            return Some(t.size());
+            return Some(if texel_addressed { t.stock_size } else { t.size() });
         }
         if self.missing.contains(key) {
             return None;
         }
         let TexKey::Ccs { file, texture, clut } = key else { return None };
         // DX addition, not upstream: an upscaled replacement from a
-        // texpack, if one is configured and has this texture — except for
-        // a texel-addressed draw, which a resize would misalign.
-        let img = if texel_addressed { None } else { crate::texpack::load(file, *texture, *clut) };
-        let Some(img) = img.or_else(|| assets.image(file, *texture, *clut)) else {
+        // texpack, if one is configured and has this texture.
+        let upscaled = crate::texpack::load(file, *texture, *clut);
+        // A texel-addressed draw needs the disc's own size kept apart from
+        // whichever image ends up bound, only when they would otherwise
+        // differ (a texpack replacement is in play) — the common case,
+        // a texel-addressed draw with no texpack replacement, costs no
+        // second decode.
+        let stock_size =
+            if texel_addressed && upscaled.is_some() { assets.image(file, *texture, *clut).map(|i| (i.width, i.height)) } else { None };
+        let Some(img) = upscaled.or_else(|| assets.image(file, *texture, *clut)) else {
             tracing::warn!("gs: no texture {texture} / clut {clut} in {file}");
             self.missing.insert(key.clone());
             return None;
         };
-        let t = filled(gpu, &self.layout, &self.samplers, (img.width, img.height), &img.rgba);
+        let mut t = filled(gpu, &self.layout, &self.samplers, (img.width, img.height), &img.rgba);
         let size = t.size();
+        t.stock_size = stock_size.unwrap_or(size);
+        let reported = if texel_addressed { t.stock_size } else { size };
         self.held.insert(key.clone(), t);
-        Some(size)
+        Some(reported)
     }
 
     /// What a draw binds: the texture through sampler `sampler`
@@ -312,5 +330,6 @@ fn bound(
             })
         })
         .collect();
-    GpuTex { texture, groups, last_used: 0 }
+    let stock_size = (texture.width(), texture.height());
+    GpuTex { texture, groups, last_used: 0, stock_size }
 }
