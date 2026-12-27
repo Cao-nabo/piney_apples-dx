@@ -124,9 +124,6 @@ pub struct Session {
     /// Not the game's: `Key::BenchedExpShare`'s percent
     /// ([`Mode::set_bench_exp_pct`]), handed to the area every frame.
     bench_exp_pct: i32,
-    /// Not the game's: `Key::Widescreen`'s window shape
-    /// ([`Mode::set_widescreen_aspect`]), handed to the area every frame.
-    widescreen_aspect: Option<f32>,
     /// Not the game's: how the rules want the frames drawn, and the stage
     /// and rules it was asked for ([`piney_rules::hook::Draw`]).
     looks: piney_render::Looks,
@@ -324,7 +321,6 @@ impl Session {
             hold_to_attack: true,
             portal_clear_bonus_pct: 20,
             bench_exp_pct: 60,
-            widescreen_aspect: None,
             looks: piney_render::Looks::default(),
             looks_asked: None,
             sys_frames: 0,
@@ -505,7 +501,6 @@ impl Session {
                 a.set_hold_to_attack(self.hold_to_attack);
                 a.set_portal_clear_bonus_pct(self.portal_clear_bonus_pct);
                 a.set_bench_exp_pct(self.bench_exp_pct);
-                a.set_widescreen_aspect(self.widescreen_aspect);
             }
             Stage::Desktop(d) => d.set_sys_frames(self.sys_frames),
             _ => {}
@@ -754,10 +749,6 @@ impl Mode for Session {
 
     fn set_bench_exp_pct(&mut self, pct: i32) {
         self.bench_exp_pct = pct;
-    }
-
-    fn set_widescreen_aspect(&mut self, aspect: Option<f32>) {
-        self.widescreen_aspect = aspect;
     }
 
     fn looks(&self) -> piney_render::Looks {

@@ -887,16 +887,6 @@ impl App {
                     )
                 });
             }
-            // Not the game's: `Key::Widescreen`'s window shape, read fresh
-            // every logic step since the window can resize independently
-            // of the setting changing.
-            let widescreen_aspect = self
-                .run
-                .get(Key::Widescreen)
-                .as_bool()
-                .then(|| self.win.as_ref().map(|w| w.config.width as f32 / w.config.height as f32))
-                .flatten();
-            self.mode.set_widescreen_aspect(widescreen_aspect);
             let frame = self.mode.step(&self.pad);
             if let Some(renderer) = &mut self.renderer {
                 renderer.set_looks(self.mode.looks());
@@ -1048,7 +1038,11 @@ impl App {
         // SetDisplayOffset's DX / DY: 5 video clocks a pixel at 512 wide
         // (MAGH 4), and a line of the interlaced frame a row of the 448.
         let (dx, dy) = self.display_offset;
-        let crtc = Pcrtc { offset: [dx as f32 / 5.0, dy as f32], deflicker: self.screen.deflicker };
+        let crtc = Pcrtc {
+            offset: [dx as f32 / 5.0, dy as f32],
+            deflicker: self.screen.deflicker,
+            widescreen: self.run.get(Key::Widescreen).as_bool(),
+        };
         // The rewind's or fast-forward's corner mark, when the console is
         // not over it.
         let rate = self.mode.frame_rate();

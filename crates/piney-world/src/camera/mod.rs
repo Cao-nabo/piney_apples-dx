@@ -116,11 +116,6 @@ pub struct Camera {
     pub world_screen: [V4; 4],
     /// The screen shake (`cameraShake`, `cameraShockAbsorber`).
     pub shake: Shake,
-    /// Not the game's (port addition): `Key::Widescreen`'s window shape
-    /// (width / height), used in place of [`VIEW_SCREEN`]'s own 4:3 one —
-    /// see [`widescreen_view_screen`]. `None` plays the game's own,
-    /// bit-exact.
-    pub widescreen_aspect: Option<f32>,
 }
 
 /// `off = (dist sin rx, h sin a, -h cos a)` with h = dist cos rx and a the
@@ -266,14 +261,7 @@ impl Camera {
             world_view: [[0; 4]; 4],
             world_screen: [[0; 4]; 4],
             shake: Shake::default(),
-            widescreen_aspect: None,
         }
-    }
-
-    /// Not the game's: `Key::Widescreen`'s window shape, handed down every
-    /// frame.
-    pub fn set_widescreen_aspect(&mut self, aspect: Option<f32>) {
-        self.widescreen_aspect = aspect;
     }
 
     /// What outlives the scene of camera.cpp's statics.
@@ -716,11 +704,7 @@ impl Camera {
         let p = fw2lw(pos);
         let v = fw2lw(view);
         self.world_view = cam_matrix(p, v);
-        let view_screen = match self.widescreen_aspect {
-            None => VIEW_SCREEN,
-            Some(aspect) => widescreen_view_screen(aspect),
-        };
-        self.world_screen = piney_data::vu0::mul_matrix(&view_screen, &self.world_view);
+        self.world_screen = piney_data::vu0::mul_matrix(&VIEW_SCREEN, &self.world_view);
     }
 }
 
@@ -756,44 +740,6 @@ pub const VIEW_SCREEN: [V4; 4] = [
     [0x4500_0000, 0x44ff_ffff, 0xc4ff_e07f, ONE],
     [0, 0, 0x4f00_003f, 0],
 ];
-
-/// Not the game's (port addition): [`VIEW_SCREEN`] widened for a window
-/// shaped `aspect` (width / height) instead of 4:3 (`Key::Widescreen`).
-///
-/// `piney_desktop::draw::camera::view_screen` (the general, eemu-checked
-/// reimplementation of `ccSetViewScreenClipMatrix` this constant is a
-/// baked special case of) builds the scale terms as `ax * screen_z(fov)`
-/// (horizontal) and `ay * screen_aspect() * screen_z(fov)` (vertical),
-/// with `ax = ay = 1` for the field view and `screen_aspect() = (4/3) *
-/// (H / W)`. `screen_z(fov) = W / (2 tan(fov/2))` depends only on the
-/// buffer's width `W` (512 here) and the 45-degree FOV — never on
-/// `screen_aspect()` — so the horizontal scale is the *only* term that
-/// depends on `W`, and the vertical scale ([`VIEW_SCREEN`]'s `[1][1]`) is
-/// unaffected by whatever `W` is chosen: changing it is safe to leave
-/// alone.
-///
-/// Keeping the buffer's height fixed at 448 (the game's own, so the
-/// vertical field of view is exactly unchanged) and widening its width to
-/// `448 * aspect` (square pixels this time, no presentation stretch) gives
-/// a new horizontal scale of `vertical_scale * 0.75 * aspect`: the 0.75 is
-/// `(4/3)` inverted twice over — once for `screen_aspect()`'s own factor,
-/// once for trading `H / W` for `W / H` — and cancels out exactly, leaving
-/// a plain, derived constant. At `aspect = 512.0 / 448.0` (the game's own
-/// non-square buffer shape) this reproduces [`VIEW_SCREEN`]'s `[0][0]` to
-/// within float rounding — the identity check in this module's tests.
-///
-/// Cross-checked against a real, years-used reference: PCSX2's published
-/// widescreen patch for this game (Hyakki's `38A894C6.pnach`) pokes
-/// `ccSys.screenAspect` to exactly 0.75 every frame for a 16:9 window,
-/// since PCSX2 cannot resize the PS2's own GS output buffer and so can
-/// only lie to the *vertical* scale's own `screen_aspect()` input instead
-/// of widening the horizontal one directly — this port can resize its own
-/// render target, so it takes the more direct route.
-pub fn widescreen_view_screen(aspect: f32) -> [V4; 4] {
-    let vertical_scale = f32::from_bits(VIEW_SCREEN[1][1]);
-    let horizontal_scale = (vertical_scale * 0.75 * aspect).to_bits();
-    [[horizontal_scale, 0, 0, 0], VIEW_SCREEN[1], VIEW_SCREEN[2], VIEW_SCREEN[3]]
-}
 
 #[cfg(test)]
 mod tests {
@@ -902,31 +848,5 @@ mod tests {
         frame(&mut c, CamPad { pow_r: 255, dirc_r: 0, ..CamPad::default() });
         assert_eq!(c.list.cam(CamId::Field).dist, 0x4484_6666);
         assert_eq!(c.list.cam(CamId::Field).pos, [0x4444_c614, 0xc4d8_8dc7, 0x43a1_80b9, ONE]);
-    }
-
-    /// At the game's own non-square buffer shape (512 wide, 448 tall: the
-    /// ratio [`VIEW_SCREEN`] was itself derived at), the formula reproduces
-    /// its horizontal scale, and leaves the vertical one and everything
-    /// else bit-exact.
-    #[test]
-    fn widescreen_view_screen_reproduces_the_games_own_shape() {
-        let vs = widescreen_view_screen(512.0 / 448.0);
-        assert!((f32::from_bits(vs[0][0]) - f32::from_bits(VIEW_SCREEN[0][0])).abs() < 0.01, "{vs:?}");
-        assert_eq!(vs[1], VIEW_SCREEN[1], "the vertical scale never moves");
-        assert_eq!((vs[2], vs[3]), (VIEW_SCREEN[2], VIEW_SCREEN[3]));
-    }
-
-    /// At true 16:9, this is the same horizontal/vertical relationship as
-    /// PCSX2's published widescreen patch for this game (Hyakki's
-    /// `38A894C6.pnach`, `ccSys.screenAspect` poked to 0.75): this port
-    /// widens the render target instead of lying to that vertical-scale
-    /// input, but the two are equivalent — `screen_aspect() = 0.75` is
-    /// exactly what `vertical_scale / horizontal_scale` comes to here too.
-    #[test]
-    fn widescreen_view_screen_matches_the_known_pcsx2_patch_at_16_9() {
-        let vs = widescreen_view_screen(16.0 / 9.0);
-        let (vertical, horizontal) = (f32::from_bits(vs[1][1]), f32::from_bits(vs[0][0]));
-        assert_eq!(vertical, f32::from_bits(VIEW_SCREEN[1][1]), "the vertical scale never moves");
-        assert!((vertical / horizontal - 0.75).abs() < 0.001, "vertical/horizontal: {}", vertical / horizontal);
     }
 }

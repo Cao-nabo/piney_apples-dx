@@ -93,12 +93,10 @@ impl Renderer for Gs {
             return;
         }
         let steps = self.canvas.steps(frame);
-        let width = f32::from(frame.width.max(1));
         let screen = Screen {
-            width,
+            width: f32::from(frame.width.max(1)),
             height: f32::from(frame.height.max(1)),
             scale: self.canvas.scale() as f32,
-            margin_x: (width - f32::from(piney_render::SCREEN_WIDTH)) / 2.0,
         };
         let mut verts: Vec<GVertex> = Vec::new();
         let mut drawn = Vec::with_capacity(steps.len());

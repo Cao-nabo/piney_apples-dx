@@ -389,11 +389,7 @@ impl Renderer for Modern {
             }
         }
         let size = [frame.width, frame.height].map(|v| f32::from(v.max(1)));
-        // Not the GS's (port addition): `screen.wgsl`'s `margin_x`, in the
-        // `Screen` uniform's otherwise-unused fourth word — see
-        // `piney_render_classic::convert::Screen::margin_x`'s doc comment.
-        let margin_x = (size[0] - f32::from(piney_render::SCREEN_WIDTH)) / 2.0;
-        parts.send(gpu, &gathered, [size[0], size[1], self.canvas.scale() as f32, margin_x]);
+        parts.send(gpu, &gathered, [size[0], size[1], self.canvas.scale() as f32, 0.0]);
         let parts = &self.parts;
         self.canvas.draw(frame, &drawn, |pass, call, geometry| {
             let (reader, record, vertices) = match *geometry {

@@ -482,10 +482,11 @@ pub const TABLE: [Setting; 79] = [
     )
     .flags(&[Flag::Takes("--render-scale", "N")])
     .live(),
-    // Not the game's: the camera and render target follow the window's
-    // own shape instead of the PS2's fixed 4:3 (piney_world::camera::
-    // widescreen_view_screen). The HUD and menus stay where they are,
-    // centred over the wider view.
+    // Not the game's: stretches the whole picture (the game's own 512 x
+    // 448, the HUD included) to fill the window instead of the 4:3
+    // letterbox/pillarbox (piney_render::Presenter::present). Nothing
+    // upstream changes — the game always renders 512 x 448, same as it
+    // always has.
     Setting::new(
         Key::Widescreen,
         "widescreen",
@@ -493,7 +494,7 @@ pub const TABLE: [Setting; 79] = [
         Switch,
         OFF,
         "Widescreen",
-        "The 3D view fills the window's own shape instead of a boxed 4:3 — the HUD and menus stay centred as they are.",
+        "Stretches the picture to fill the window's own shape instead of a boxed 4:3.",
     ),
     Setting::new(
         Key::HudScale,
