@@ -22,6 +22,8 @@ for now; Windows and macOS need the manual steps below until it is bundled for t
 your disc or in the game's own files is touched — a texpack lives entirely in the port's own folder, and
 turning the switch back off is enough to undo it.
 
+![The switch, the upscale factor and Upscale now, in Settings > Display](../images/dx/texture-upscale-settings.png)
+
 ### By hand, or on Windows and macOS for now
 
 The same two tools the launcher drives, run yourself, with your own copy of `realesrgan-ncnn-vulkan`

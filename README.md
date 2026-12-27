@@ -39,12 +39,11 @@ Bandai, 2002-2003): .hack//Infection, .hack//Mutation, .hack//Outbreak and
 .hack//Quarantine. It is the games' engine rewritten in Rust, and it is made
 on your computer from your own discs. Nothing from the games ships with it.
 
-![The Library: two parts built, one not built yet, one with no disc](docs/images/launcher/library.png)
+![The Library: all four parts built and ready to play](docs/images/launcher/library.png)
 
-| | |
-| --- | --- |
-| ![The one build, its progress at the top](docs/images/launcher/building.png) | ![The focus, moved by a pad or the keys](docs/images/launcher/pad-focus.png) |
-| ![Settings: its sections listed under it in the column, each row a switch, choices or a slider](docs/images/launcher/settings.png) | ![Logs and help: the bug report and the links](docs/images/launcher/help.png) |
+| | | |
+| --- | --- | --- |
+| ![The focus, moved by a pad or the keys](docs/images/launcher/pad-focus.png) | ![Settings: its sections listed under it in the column, each row a switch, choices or a slider](docs/images/launcher/settings.png) | ![Logs and help: the bug report and the links](docs/images/launcher/help.png) |
 
 ## Download
 
@@ -367,7 +366,8 @@ it, delete both.
   the voices' language), Controls (vibration, the camera controls, the
   field camera, each stick's sensitivity and dead zone, the mouse camera),
   Keyboard (a key for every button, how far the stick keys push), Gameplay (the movies' text, the Data Drain movie, the
-  town map, the loading time between areas), Saves and Updates. Each row
+  town map, the loading time between areas, the portal-clear XP bonus and the benched member's XP share), Saves
+  (the save folder, and **Import from PCSX2**) and Updates. Each row
   says what it does, with a switch, choices side by side, a slider or
   arrows. With a pad or the keys, up and down move between rows, left and
   right change the value, A switches it and B goes back to the pages.
