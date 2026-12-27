@@ -339,6 +339,10 @@ pub trait Mode {
     /// game every frame (`piney_world::combat::Combat::bench_exp_pct`).
     fn set_bench_exp_pct(&mut self, _pct: i32) {}
 
+    /// Not the game's: `Key::InvertCameraY`'s switch, handed to the game
+    /// every frame (`piney_world::camera::Camera::invert_pitch`).
+    fn set_invert_camera_y(&mut self, _on: bool) {}
+
     /// Not the game's: how the rules want its frames drawn (the `Draw`
     /// hook), for the GS ([`piney_render::Renderer::set_looks`]).
     fn looks(&self) -> piney_render::Looks {

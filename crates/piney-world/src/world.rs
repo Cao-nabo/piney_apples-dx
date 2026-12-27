@@ -1305,6 +1305,13 @@ impl World {
         self.camera.scheme = Scheme::new(t);
     }
 
+    /// Not the game's: `Key::InvertCameraY` inverts a type B scheme's
+    /// pitch and a type A scheme's zoom direction, the way `rev_ud` would
+    /// if any of the four schemes set it (none do).
+    pub fn set_invert_camera_y(&mut self, invert: bool) {
+        self.camera.invert_pitch = invert;
+    }
+
     /// `WORLD_MAN::RoomSelect(floor, block)` (main 0x0019dca0; the events' `room`
     /// and `room_point`): in a dungeon the room built afresh and
     /// `WORLD_MAN.position` set in it ([`DungeonArea::room_select`]), then

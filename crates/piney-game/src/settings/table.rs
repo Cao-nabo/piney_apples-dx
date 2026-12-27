@@ -67,6 +67,7 @@ pub enum Key {
     Vibration,
     ControllerType,
     FieldCamera,
+    InvertCameraY,
     LeftStickSensitivity,
     LeftStickDeadzone,
     RightStickSensitivity,
@@ -446,7 +447,7 @@ const fn pad_button(
 }
 
 /// Every setting, grouped by section.
-pub const TABLE: [Setting; 79] = [
+pub const TABLE: [Setting; 80] = [
     Setting::new(
         Key::Fullscreen,
         "fullscreen",
@@ -500,7 +501,10 @@ pub const TABLE: [Setting; 79] = [
         Key::HudScale,
         "hud_scale",
         Section::Display,
-        Float { min: 0.5, max: 1.0, step: 0.05, show: Show::Percent },
+        Choice {
+            picks: &[pick_f(0.5, "Small"), pick_f(0.75, "Medium"), pick_f(1.0, "Original")],
+            other: Other::AsFirst,
+        },
         Value::Float(1.0),
         "HUD size",
         "The panels and maps over the game, smaller and each toward its corner.",
@@ -658,6 +662,18 @@ pub const TABLE: [Setting; 79] = [
         "Behind Kite, or through his eyes. L2 switches it in the game.",
     )
     .saved(offset::CAMERA_MODE, Width::Byte),
+    // Not the game's: none of the four schemes set rev_ud, so a type B
+    // scheme's pitch and a type A scheme's zoom never invert.
+    Setting::new(
+        Key::InvertCameraY,
+        "invert_camera_y",
+        Section::Controls,
+        Switch,
+        OFF,
+        "Invert camera Y",
+        "Flips the right stick's up and down for the camera: a type B scheme's pitch, a type A scheme's zoom.",
+    )
+    .live(),
     Setting::new(
         Key::LeftStickSensitivity,
         "left_stick_sensitivity",

@@ -496,7 +496,8 @@ impl EventCam {
         s.view = e.vp;
         cam.list.cam_mut(n).view = s.view;
         // The camera's angles and distance (the jump table at 0x00356270).
-        let scheme = cam.scheme;
+        let mut scheme = cam.scheme;
+        scheme.rev_ud ^= cam.invert_pitch;
         let pad = &input.pad;
         match e.cp_ctrl {
             2 if !eq(e.cp_rate, 0) => {

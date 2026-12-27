@@ -110,6 +110,10 @@ pub struct Camera {
     /// While set L2 does nothing and the eye view does not turn.
     pub puppet_show: bool,
     pub scheme: Scheme,
+    /// Not the game's: `World::set_invert_camera_y` — none of the four
+    /// schemes set `scheme.rev_ud`, so this flips it for every scheme
+    /// instead ([`Camera::pos_calc`]).
+    pub invert_pitch: bool,
     /// `ccCam.matrix` after the last `cameraSet`: world to view.
     pub world_view: [V4; 4],
     /// `ccView.world_screen`: world to GS primitive coordinates.
@@ -258,6 +262,7 @@ impl Camera {
             type_lock: false,
             puppet_show: false,
             scheme,
+            invert_pitch: false,
             world_view: [[0; 4]; 4],
             world_screen: [[0; 4]; 4],
             shake: Shake::default(),
@@ -444,9 +449,10 @@ impl Camera {
     /// (`area` 0 is a town, where it is also pushed out of walls, but on
     /// Japan's Vol. 1). The pad does nothing once the party is `wiped` out.
     pub fn pos_calc(&mut self, target: V4, pad: &CamPad, area: i32, wiped: bool, hits: &mut dyn CameraHits) {
-        let (scheme, volume) = (self.scheme, self.list.volume());
+        let (mut scheme, volume) = (self.scheme, self.list.volume());
+        scheme.rev_ud ^= self.invert_pitch;
         let first = volume.revision() == Revision::InfJp;
-        let dist_mod = if self.resetting { 0 } else { self.scheme.dist_mod(pad) };
+        let dist_mod = if self.resetting { 0 } else { scheme.dist_mod(pad) };
         let c = self.list.cam_mut(CamId::Field);
         if !self.resetting && !wiped {
             c.dist = add(c.dist, dist_mod);

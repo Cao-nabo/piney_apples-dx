@@ -1871,6 +1871,10 @@ impl Mode for AreaMode {
         self.world.set_bench_exp_pct(pct);
     }
 
+    fn set_invert_camera_y(&mut self, on: bool) {
+        self.world.set_invert_camera_y(on);
+    }
+
     /// `ccSetupGameCtrl` returned to the mother task: `ccEnableThEvent(4)`
     /// made and its fade in over (INF main 0x00169538-0x0016957c, the
     /// frame of its `ccSndBgmCtrl`).
