@@ -251,6 +251,13 @@ impl App {
                     self.mode = Box::new(s);
                     self.ring.clear();
                     self.mode.set_hud(self.screen.hud());
+                    self.mode.set_hold_to_attack(self.run.get(Key::HoldToAttack).as_bool());
+                    self.mode.set_portal_clear_bonus_pct(
+                        (self.run.get(Key::PortalClearBonus).as_float() * 100.0).round() as i32,
+                    );
+                    self.mode.set_bench_exp_pct((self.run.get(Key::BenchedExpShare).as_float() * 100.0).round() as i32);
+                    self.mode.set_invert_camera_y(self.run.get(Key::InvertCameraY).as_bool());
+                    self.mode.set_invert_eye_view_y(self.run.get(Key::InvertEyeViewY).as_bool());
                     self.apply_rules();
                     self.listen();
                     format!("story {n}")
@@ -514,6 +521,11 @@ impl App {
         self.volume = booted.volume;
         self.mode = booted.mode;
         self.mode.set_hud(self.screen.hud());
+        self.mode.set_hold_to_attack(self.run.get(Key::HoldToAttack).as_bool());
+        self.mode.set_portal_clear_bonus_pct((self.run.get(Key::PortalClearBonus).as_float() * 100.0).round() as i32);
+        self.mode.set_bench_exp_pct((self.run.get(Key::BenchedExpShare).as_float() * 100.0).round() as i32);
+        self.mode.set_invert_camera_y(self.run.get(Key::InvertCameraY).as_bool());
+        self.mode.set_invert_eye_view_y(self.run.get(Key::InvertEyeViewY).as_bool());
         self.apply_rules();
         self.listen();
         self.iso = path;
