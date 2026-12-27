@@ -4,12 +4,13 @@ The game's textures are early-2000s PS2 art, mostly 32 to 256 pixels (some up to
 step redraws them larger, once, with an AI upscaler (Real-ESRGAN), and the renderer swaps them in while
 the game still thinks it has its own.
 
-A character portrait texture, 4x, cropped to the same spot on both (the disc's own 256 x 256 original,
-and the upscaled 1024 x 1024 it was made from):
+Two of the disc's own textures at 4x, both cropped to the same spot on the original (256 x 256) and the
+upscale it was made from (1024 x 1024):
 
 | before | after (4x) |
 | --- | --- |
-| ![The disc's own texture, blurred by its own low resolution](../images/dx/texture-upscale-before.png) | ![The same texture upscaled 4x with Real-ESRGAN, the eye, brow and lashes defined](../images/dx/texture-upscale-after.png) |
+| ![A face texture, blurred by its own low resolution](../images/dx/texture-upscale-eye-before.png) | ![The same texture upscaled 4x, the eye, brow and lashes defined](../images/dx/texture-upscale-eye-after.png) |
+| ![A character portrait texture, soft and indistinct](../images/dx/texture-upscale-portrait-before.png) | ![The same portrait upscaled 4x, the hair strands, collar and canvas-like background texture all defined](../images/dx/texture-upscale-portrait-after.png) |
 
 ## Using it
 
