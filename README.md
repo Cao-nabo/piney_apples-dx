@@ -4,15 +4,26 @@
 [Toyz/piney_apples](https://github.com/Toyz/piney_apples) with a DX
 gameplay pass on top of the original engine port:
 
-- A chain-kill bonus (escalating XP for back-to-back kills within ~8 seconds)
+- **Widescreen** (Settings > Display): stretches the whole picture to fill
+  the window's own shape, the way an emulator does it — the game still
+  renders its own 512 x 448, nothing upstream changes size.
+- **Split HUD sizing** (Settings > Display): size the minimap and the party
+  panels on their own, each Small/Medium/Original, instead of one slider
+  sizing both together.
+- **Invert camera Y** (Settings > Controls): two separate switches, one for
+  the normal camera and one for the eye view (L2), since a player can want
+  one inverted and not the other.
+- **Portal-clear XP bonus** (Settings > Gameplay): open every portal in a
+  dungeon before leaving it and the visit's XP is topped up by a percent, all
+  at once, instead of grinding kill chains for it.
+- **Benched member's XP share** (Settings > Gameplay): raise how much XP a
+  party member sitting out still earns, up to full parity with the party.
 - An anti-grind-loop reduction (half XP for re-clearing a room you already
   cleared this visit)
-- Snappier combat (faster attack recovery)
-- Groundwork for a future "golden chest" reward tied to how thoroughly you
-  explore a dungeon
-- Optional AI-upscaled textures ([docs/dx/TEXTURES.md](docs/dx/TEXTURES.md)),
-  via a new `piney-texpack` tool — your own disc's textures only, not shipped
-  here
+- Snappier combat (faster attack recovery, and Hold to attack)
+- Optional AI-upscaled textures ([docs/dx/TEXTURES.md](docs/dx/TEXTURES.md)):
+  one switch in Settings > Display runs Real-ESRGAN for you (downloaded the
+  first time) — your own disc's textures only, never shipped here.
 
 All of it lives on the `dx` branch and is additive on top of
 the original engine — nothing here changes what the original project does;

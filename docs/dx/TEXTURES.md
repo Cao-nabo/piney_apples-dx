@@ -6,20 +6,28 @@ the game still thinks it has its own.
 
 ## Using it
 
-Two steps, with your disc's data extracted (see the main README's "Building from source"):
+In the launcher's **Settings**, **Display**: turn on **Upscale textures with AI (Real-ESRGAN)**, pick
+how many times larger (2x to 4x) with **Texture upscale factor**, then either press **Upscale now** (if
+Infection's disc is already built — no full rebuild needed) or just build or rebuild the game normally.
+Real-ESRGAN itself is downloaded once, automatically, the first time you turn the switch on (Linux only
+for now; Windows and macOS need the manual steps below until it is bundled for them too). Nothing on
+your disc or in the game's own files is touched — a texpack lives entirely in the port's own folder, and
+turning the switch back off is enough to undo it.
+
+### By hand, or on Windows and macOS for now
+
+The same two tools the launcher drives, run yourself, with your own copy of `realesrgan-ncnn-vulkan`
+(get it from [Real-ESRGAN's releases](https://github.com/xinntao/Real-ESRGAN/releases)):
 
 ```sh
-# 1. Extract every texture worth upscaling to PNG (skips anything under 32px by default)
-piney-texpack extract DATA.BIN /path/to/extracted
+# Does extract, upscale and pack in one step, reading straight from the disc image:
+piney-texpack run /path/to/infection.iso /path/to/realesrgan-ncnn-vulkan realesrgan-x4plus 2 /path/to/texpack
 
-# 2. Upscale every PNG in that folder IN PLACE, same filenames, with your own copy of
-#    realesrgan-ncnn-vulkan (not bundled; get it from
-#    https://github.com/xinntao/Real-ESRGAN/releases). For example, 2x with the general model:
+# Or the three steps apart, if you want to upscale the PNGs yourself in between:
+piney-texpack extract /path/to/infection.iso /path/to/extracted
 for f in /path/to/extracted/*.png; do
   realesrgan-ncnn-vulkan -i "$f" -o "$f" -n realesrgan-x4plus -s 2
 done
-
-# 3. Pack the upscaled PNGs into a texpack
 piney-texpack pack /path/to/extracted /path/to/texpack
 ```
 
@@ -46,7 +54,7 @@ PINEY_TEXPACK=/path/to/texpack ./piney-game
 
 ## How it works
 
-`piney-texpack extract` reads `DATA.BIN`'s CCS files with the same decoder the game itself uses
+`piney-texpack extract` reads the disc image's CCS files with the same decoder the game itself uses
 (`piney_data::texture`), decodes each unique texture's base level to RGBA, and writes one PNG per
 texture plus a manifest. You upscale those PNGs yourself, in place, with whatever Real-ESRGAN build and
 model/scale you like — this step needs a real GPU with Vulkan. `piney-texpack pack` reads the upscaled
@@ -56,5 +64,6 @@ no new decode dependency, just a read and a byte-slice. At runtime, `piney-rende
 (`crates/piney-render/src/texpack.rs`) checks `PINEY_TEXPACK` for a matching file before falling back to
 the disc's own copy.
 
-Credits: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD-3-Clause) and its ncnn-Vulkan build —
-not bundled here; get your own copy from their releases page.
+Credits: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD-3-Clause) and its ncnn-Vulkan build,
+downloaded for you on Linux; on Windows and macOS, or to run it by hand, get your own copy from their
+releases page.
