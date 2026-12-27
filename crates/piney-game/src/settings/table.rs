@@ -511,7 +511,10 @@ pub const TABLE: [Setting; 79] = [
         Key::MinimapScale,
         "minimap_scale",
         Section::Display,
-        Float { min: 0.5, max: 1.0, step: 0.05, show: Show::Percent },
+        Choice {
+            picks: &[pick_f(0.5, "Small"), pick_f(0.75, "Medium"), pick_f(1.0, "Original")],
+            other: Other::AsFirst,
+        },
         Value::Float(1.0),
         "Minimap size",
         "The map in the top right corner, as a share of the HUD size, so it can be smaller than the party's panels.",
