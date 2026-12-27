@@ -184,7 +184,8 @@ impl Ctx<'_> {
     /// `runFlag` as asked) when it may (`CheckAction(1)`) and is beyond
     /// its stride; a body walking starts running when asked.
     ///
-    /// Japan's Vol. 1 (`MoveP2P(p1, p2)`, gcmn 0x0052e510) has no walk: a
+    /// Japan's Vols. 1 and 2 (0x00554350) leave a body walking at its walk.
+    /// Vol. 1 (`MoveP2P(p1, p2)`, gcmn 0x0052e510) has no walk: a
     /// body standing starts running. It takes 25 for the radius and for the
     /// stride to start beyond, and turns beyond the AI's `noTurnRange`.
     pub fn move_p2p(&mut self, me: usize, p1: V4, p2: V4, run: i32) -> F {
@@ -207,7 +208,7 @@ impl Ctx<'_> {
             tmp[2] = ang;
         }
         if self.spc_ref(body).move_flag {
-            if run != 0 && !first {
+            if run != 0 && !self.t.volume.early() {
                 self.spc_at(body).run_flag = true;
             }
         } else if self.able(body, 1) && starts {
@@ -600,7 +601,7 @@ impl Ctx<'_> {
             let a = self.ai_at(me);
             a.navi_finish = 1;
             a.act_type = 0;
-            if self.t.volume.later() {
+            if self.t.volume.after_inf() {
                 self.stand(body);
                 if drop_cmd && !listed {
                     let a = self.ai_at(me);
@@ -889,7 +890,7 @@ impl Ctx<'_> {
                 }
             }
             // After 97 at once, else once the timer has run out.
-            101 if !first && (self.ai_ref(me).act_type_old == 97 || self.count_down(me)) => {
+            101 if !self.t.volume.early() && (self.ai_ref(me).act_type_old == 97 || self.count_down(me)) => {
                 let a = self.ai_at(me);
                 a.act_time = 0;
                 a.act_type = a.act_type_old;
@@ -1077,7 +1078,7 @@ impl Ctx<'_> {
     /// From Mutation on, Kite rides the Grunty (`pgRideFlag`): the member
     /// neither greets him nor goes to him.
     fn riding(&self) -> bool {
-        self.t.volume.later() && self.game.pg_ride_flag != 0
+        self.t.volume.after_inf() && self.game.pg_ride_flag != 0
     }
 
     /// `actType` 96: waiting for Kite (while transferring in, `actNum` 13,
@@ -1139,7 +1140,7 @@ impl Ctx<'_> {
             if geom::le(dt, F_260) {
                 return;
             }
-            if self.able(body, 0) {
+            if self.t.volume.early() || self.able(body, 0) {
                 self.spc_at(body).target_char = None;
             }
             let a = self.ai_at(me);

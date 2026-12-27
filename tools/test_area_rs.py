@@ -35,7 +35,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from volume import ELF, ISO, JAPAN, NAME as VOLUME, ROOT, va as inf_va  # noqa: E402  # PINEY_VOLUME's disc
+from volume import EARLY, ELF, ISO, JAPAN, NAME as VOLUME, ROOT, va as inf_va  # noqa: E402  # PINEY_VOLUME's disc
 EXAMPLE = os.path.join(os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target")), "release", "examples",
                        "area_probe")
 
@@ -241,9 +241,13 @@ class TestAreaRs(unittest.TestCase):
             cases.append((a, b, c, server, False, True, None))
             if code in (47, 71):
                 cases.append((a, b, c, server, True, False, None))
-                if not JAPAN:  # whose generator does not read volumeNum
-                    cases += [(a, b, c, server, True, False, 3), (a, b, c, server, False, False, 4),
-                              (a, b, c, server, True, True, 4)]
+                # Japan's Vol. 1 does not read volumeNum, and Vol. 2's is 2.
+                # The port has no tables of Japan's Vol. 4 yet; 3 and 4 are
+                # one case of the code.
+                if not EARLY:
+                    last = 3 if JAPAN else 4
+                    cases += [(a, b, c, server, True, False, 3), (a, b, c, server, False, False, last),
+                              (a, b, c, server, True, True, last)]
         rnd = random.Random(11)
         slots = [[w for w in self.data.words if w.slot == s] for s in range(3)]
         for _ in range(400):

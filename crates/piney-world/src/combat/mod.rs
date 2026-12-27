@@ -928,8 +928,8 @@ impl Combat {
     /// and `ccFellow::Initialize` (0x0041af2c) call it right after
     /// `SetBaseParam`, for a character in the party (`partyFlag` 1); then
     /// one down or with no HP stands as a ghost (SP 0, `dead` 4,
-    /// `ghostFlag`, cloak 0.5) and one being revived is alive. Japan's Vol. 1
-    /// looks at `dead` alone, and leaves one who already was a ghost
+    /// `ghostFlag`, cloak 0.5) and one being revived is alive. Japan's first
+    /// two look at `dead` alone, and leave one who already was a ghost
     /// (`dead` 4) to fade to it once more.
     fn restore_condition(&self, id: i32, ch: &mut BChar) {
         if ch.party_flag != 1 {
@@ -937,14 +937,14 @@ impl Combat {
         }
         let Some(st) = self.restore.as_ref().zip(usize::try_from(id).ok()).and_then(|(r, i)| r.get(i)) else { return };
         st.restore(ch);
-        let first = self.data.t.volume.revision() == Revision::InfJp;
-        if ch.hp == 0 && !first {
+        let early = self.data.t.volume.early();
+        if ch.hp == 0 && !early {
             ch.sp = 0;
             ch.cond.v[cond::DEAD] = 4;
         }
         match ch.cond[cond::DEAD] {
             5 => ch.cond.v[cond::DEAD] = 0,
-            4 if first => {}
+            4 if early => {}
             2..=4 => {
                 ch.cond.v[cond::DEAD] = 4;
                 ch.spc_char.flags |= spc_flag::GHOST;
@@ -1156,7 +1156,9 @@ impl Combat {
         s.body_hit = CharHit {
             pos,
             radius: width,
-            height: ee::div(height, 0x4000_0000),
+            // Half its height; from America's Mutation on (gcmn 0x0042ec38)
+            // a 1.66th.
+            height: ee::div(height, if self.data.t.volume.later() { 0x3fd4_7ae1 } else { 0x4000_0000 }),
             kind: if first { 2 } else { MEMBER_BODY_KIND },
             mask2: WALL_MASK,
             ..CharHit::default()
@@ -1853,7 +1855,7 @@ impl Combat {
             push: x.pad.push,
             pow_r: x.pad.pow_r,
         };
-        let seek = if self.ride.main_on && self.data.volume.later() {
+        let seek = if self.ride.main_on && self.data.volume.after_inf() {
             ride::SeekView::of(&self.ctrl, &self.scene, x.wm.event, x.dungeon, x.save.name().to_vec())
         } else {
             ride::SeekView::default()

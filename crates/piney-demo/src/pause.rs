@@ -89,9 +89,9 @@ pub struct Pause {
 }
 
 /// The mother's test (INF 0x00167d28): a playing mode, `pauseFlag` clear,
-/// no controller. Japan's Vol. 1 has no pause: its mother goes on.
+/// no controller. The Japanese discs have no pause: their mother goes on.
 pub fn starts(volume: Volume, playing: bool, pause_flag: bool, plugged: bool) -> bool {
-    volume != Volume::InfJp && playing && !pause_flag && !plugged
+    !volume.japan() && playing && !pause_flag && !plugged
 }
 
 /// The size of a cell of the pause's two types (`ccFont::SetType`).

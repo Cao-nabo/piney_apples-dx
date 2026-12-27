@@ -17,6 +17,7 @@ use crate::geom::{self, M4, ONE, PI, V4, get_dirc, pi_limit, rand_f};
 use piney_data::field::ee;
 use piney_data::names;
 use piney_data::tables::combat;
+use piney_data::volume::Volume;
 
 use self::core::Core;
 use self::gomora::Gomora;
@@ -354,6 +355,10 @@ pub struct Kyvia {
     /// The third fight's +0x293f4: frames of the last stage's third
     /// attack turn (the player held at 30).
     pub pat_count: i32,
+    /// Whether the last stage's meteors wait for the menu: the third
+    /// fight's, and the second's on Japan's Vol. 3 (`ExMegidCou`, OUTJ gcmn
+    /// 0x004e0da8), which America's Outbreak dropped.
+    pub waits: bool,
     pub l_offset: V4,
     pub l_point: [V4; 6],
     pub l_char: [V4; 3],
@@ -672,19 +677,20 @@ pub fn new(cx: &mut Cx, fight: Fight) -> Boss {
     disc.dummy_pos = cx.disc.marker;
     // The fourth fight's body stands at the field's origin.
     cx.scene.chars[me].pos = if fight == Fight::Fourth { VF0 } else { disc.dummy_pos };
-    // InitBossCamera(450, 1050) (the fourth's 250, 700); the pitch (0.26,
-    // the third's 0.25, the fourth's 0.13), its limit 0.6 (none in the
-    // fourth), the sway.
-    let (z, y) = if fight == Fight::Fourth { (0x437a_0000, 0x442f_0000) } else { (0x43e1_0000, 0x4483_4000) };
+    // InitBossCamera(450, 1050); the pitch (0.26, the third's 0.25), its
+    // limit 0.6, the sway. The fourth's, and the first's on Japan's Vol. 2:
+    // (250, 700), 0.13 and no limit.
+    let near = fight == Fight::Fourth || cx.early();
+    let (z, y) = if near { (0x437a_0000, 0x442f_0000) } else { (0x43e1_0000, 0x4483_4000) };
     b.init_boss_camera(cx, z, y);
     x.cam_rot_x = match fight {
+        _ if near => 0x3e05_1eb8,
         Fight::Third => 0x3e80_0000,
-        Fight::Fourth => 0x3e05_1eb8,
         _ => 0x3e85_1eb8,
     };
     x.cam_pitch = x.cam_rot_x;
     b.with_cam(|c| c.xrot = x.cam_pitch);
-    if fight != Fight::Fourth {
+    if !near {
         b.with_cam(|c| c.set_rot_x_limit(0x3f19_999a));
     }
     b.with_cam(|c| c.zrot_control = true);
@@ -710,9 +716,15 @@ pub fn new(cx: &mut Cx, fight: Fight) -> Boss {
     };
     x.hp_proccess = 0;
     x.thunder = fight.later().then(thunder::Thunder::default);
+    x.waits = fight == Fight::Third || fight == Fight::Second && cx.volume() == Volume::OutJp;
     x.fourth = (fight == Fight::Fourth).then(|| Box::new(fourth::Fourth::new()));
     x.quake_vector = [0x4120_0000, 0x4120_0000, 0x4120_0000, 0];
-    let mut boss = Boss::build(fight.def(), b);
+    let def = match fight {
+        _ if cx.early() => &crate::boss::defs::KYVIA_EARLY,
+        Fight::Second if cx.volume().japan() => &crate::boss::defs::KYVIA_SECOND_JAPAN,
+        _ => fight.def(),
+    };
+    let mut boss = Boss::build(def, b);
     let (own, mut o) = boss.systems.split::<Kyvia>().expect("Kyvia's def has its own");
     *own = x;
     *o.take::<Disc>().expect("Kyvia's def has its disc") = disc;
@@ -806,7 +818,7 @@ impl BossSystem for Kyvia {
             Hook::Lock => {
                 let let_go = b.lock_party(cx);
                 if let_go && x.cinema != 0 {
-                    cx.out(Out::Cinema(None));
+                    cx.cinema_off();
                     x.cinema = 0;
                 }
             }
@@ -859,7 +871,7 @@ fn switch_action_pattern(b: &mut BossBase, x: &mut Kyvia, t: &mut Tree, cx: &mut
     if c.x.k_atk_flg != 2 {
         return;
     }
-    if x.fight == Fight::Third && t.disc.lv == t.disc.max_lv && x.atk_pat_mode == 3 {
+    if x.waits && t.disc.lv == t.disc.max_lv && x.atk_pat_mode == 3 {
         // The last stage's meteors wait for the menu, the player held
         // from its 30th frame (the core's flag kept).
         let n = x.pat_count;
@@ -874,7 +886,7 @@ fn switch_action_pattern(b: &mut BossBase, x: &mut Kyvia, t: &mut Tree, cx: &mut
     if c.x.core_state != 0 {
         return;
     }
-    x.cinema = 1;
+    x.cinema = u8::from(!cx.early());
     let first_stage = t.disc.lv != t.disc.max_lv;
     // (cinema, act, the next AtkPatMode, ThunderType)
     let next = match (x.fight, x.atk_pat_mode) {
@@ -885,13 +897,16 @@ fn switch_action_pattern(b: &mut BossBase, x: &mut Kyvia, t: &mut Tree, cx: &mut
         (Fight::Second, 2) if first_stage => Some((46, act::THUNDER, 3, Some(thunder::Kind::Strike))),
         (Fight::Second, 2) => Some((37, act::LIGHT, 3, None)),
         (Fight::Second, 3) if first_stage => Some((46, act::THUNDER, 1, Some(thunder::Kind::Wide))),
-        (Fight::Second, 3) => Some((38, act::MEGID, 4, None)),
+        (Fight::Second, 3) => {
+            x.pat_count = 0;
+            Some((38, act::MEGID, 4, None))
+        }
         (Fight::Second, 4) => Some((46, act::THUNDER, 2, Some(thunder::Kind::Storm))),
         (Fight::Third, mode) => third_pattern(x, (lv, core_me), cx, mode),
         _ => None,
     };
     if let Some((cinema, n, mode, kind)) = next {
-        cx.out(Out::Cinema(Some(cinema)));
+        cx.cinema(cinema);
         b.change_action(cx, n, 0, true);
         if let (Some(k), Some(th)) = (kind, x.thunder.as_mut()) {
             th.kind = k;
@@ -975,40 +990,51 @@ pub(super) fn switch_dead_check(b: &mut BossBase, x: &mut Kyvia, t: &mut Tree, c
 /// `CheckDiscMove` (MUT gcmn 0x004d4c10, OUT 0x004d7ca0): the disc's ride
 /// (the camera on the body), its stop and the core's entry; after the
 /// core's death the next stage, or the body's end. The second fight's
-/// sounds are at the disc, the first's at the body.
+/// sounds are at the disc, the first's at the body. On Japan's Vol. 2 the
+/// disc is where its path has it now, from the body, and the ride has no
+/// camera of its own nor the stop a blur that widens.
 fn check_disc_move(b: &mut BossBase, x: &mut Kyvia, t: &mut Tree, cx: &mut Cx) {
-    t.disc.pos = cx.disc.prev_pos;
     let me = cx.me;
+    let early = cx.early();
+    t.disc.pos = if early { geom::vadd(cx.disc.prev_pos, cx.scene.chars[me].pos) } else { cx.disc.prev_pos };
     let at = if x.fight.later() { t.disc.pos } else { cx.scene.chars[me].pos };
     if t.disc.st_flg == 1 {
         if !cx.disc.moving {
             if t.disc.wait_count == 0 {
-                for s in [Set::Enable, Set::Scale(0x3f86_6666), Set::Abgr(x.ex_argb)] {
-                    cx.out(Out::Blur(s));
+                cx.out(Out::Blur(Set::Enable));
+                if !early {
+                    cx.out(Out::Blur(Set::Scale(0x3f86_6666)));
                 }
+                cx.out(Out::Blur(Set::Abgr(x.ex_argb)));
                 x.quake_vector = [0x41a0_0000, 0x41a0_0000, 0x41a0_0000, x.quake_vector[3]];
                 cx.out(Out::Se3dNote { se: 56, pos: at, note: 60 });
-                b.cam_mode(cx, 6);
-                b.with_cam(|c| c.init_lock = true);
-                t.disc.ex_flg = 1;
+                if !early {
+                    b.cam_mode(cx, 6);
+                    b.with_cam(|c| c.init_lock = true);
+                    t.disc.ex_flg = 1;
+                }
             }
             t.disc.wait_count += 1;
             if t.disc.wait_count < 21 {
                 let q = x.quake_vector;
                 b.quake_vec(cx, [q[0], q[1], q[2]]);
-                cx.out(Out::Blur(Set::Scale(0x3f83_d70a)));
+                if !early {
+                    cx.out(Out::Blur(Set::Scale(0x3f83_d70a)));
+                }
             }
             if t.disc.wait_count == 21 {
                 cx.out(Out::Blur(Set::Abgr(x.default_argb)));
             }
-            if t.disc.wait_count == 35 {
+            if t.disc.wait_count == 35 && !early {
                 cx.out(Out::Blur(Set::Scale(0x3f81_47ae)));
             }
             if t.disc.wait_count == 50 {
                 t.disc.st_flg = 0;
                 t.disc.wait_count = 0;
                 entry_slave(t, 1);
-                cx.out(Out::Blur(Set::Scale(ONE)));
+                if !early {
+                    cx.out(Out::Blur(Set::Scale(ONE)));
+                }
                 if x.fight.later() {
                     // The core's MaxHP again, a smoke for each seventh
                     // (the third fight's fifth).
@@ -1019,7 +1045,9 @@ fn check_disc_move(b: &mut BossBase, x: &mut Kyvia, t: &mut Tree, cx: &mut Cx) {
             }
             return;
         }
-        ride_camera(b, x, t.disc, cx);
+        if !early {
+            ride_camera(b, x, t.disc, cx);
+        }
         if b.act_num == act::NEUTRAL && matches!(b.anm.frame(), 20 | 60) {
             cx.out(Out::Se3d { se: 232, pos: at });
         }
@@ -1317,7 +1345,7 @@ fn dead(b: &mut BossBase, x: &mut Kyvia, cx: &mut Cx) {
     let me = cx.me;
     match b.act_proccess {
         0 => {
-            cx.out(Out::Cinema(Some(-1)));
+            cx.cinema(-1);
             b.lock_player(cx, false);
             b.act_proccess += 1;
             let (up, back, x0) = match x.fight {
@@ -1394,7 +1422,7 @@ fn dead(b: &mut BossBase, x: &mut Kyvia, cx: &mut Cx) {
         3 => {
             b.exit = 1;
             b.unlock_player(cx);
-            cx.out(Out::Cinema(None));
+            cx.cinema_off();
         }
         _ => {}
     }

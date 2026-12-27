@@ -799,7 +799,7 @@ impl Vm {
             Op::TargetForbid { num } => host.target_forbid(num != 0),
             Op::TransOff { ty, code } => host.trans(ty, code, false),
             Op::TransOn { ty, code } => host.trans(ty, code, true),
-            Op::GruntyMail {} => host.grunty_mail(),
+            Op::GruntyMail {} => host.save().deliver_race_mail(),
             Op::EndingKanji {} => return self.ending_kanji(host, run),
 
             // Bookkeeping instructions that do nothing more when playing.
@@ -1013,7 +1013,7 @@ impl Vm {
                     let place = self.place(host);
                     run.v = place as i32;
                     let asked = place == Place::Desktop
-                        && self.lib.volume.revision() != Revision::InfJp
+                        && self.lib.volume.revision() >= Revision::Inf
                         && host.desktop_menu().request >= 0;
                     if asked || !self.can_open(host, place, TALK_MENU) {
                         return Step::Yield;

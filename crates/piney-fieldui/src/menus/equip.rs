@@ -20,6 +20,7 @@ use crate::menus::status::{
     skill_disp, skill_list, spc_i16, spc_real,
 };
 use crate::menus::system::extract_menu;
+use crate::names::Names;
 use crate::spr::{Grid, font_type, slot_rows};
 use crate::window::{SelectBox, disp_button, disp_line_h, disp_line_v, disp_scroll_bar, disp_square, set_type};
 use piney_desktop::draw::kanji::slots::push_slot;
@@ -392,7 +393,7 @@ fn cursor(m: &mut MenuCtrl, x: &mut Ctx) -> i32 {
     let i = m.cur();
     let r = x.pad.repeat.bits();
     let (right, left, up, down) = (r & 0x2000 != 0, r & 0x8000 != 0, r & 0x1000 != 0, r & 0x4000 != 0);
-    let first = x.texts.volume.first();
+    let early = x.texts.volume.early();
     let mut moved = 0;
     let mut se = false;
     let l = &mut m.lists[i];
@@ -513,8 +514,8 @@ fn cursor(m: &mut MenuCtrl, x: &mut Ctx) -> i32 {
                         if l.sx < 2 {
                             if l.my > 0 {
                                 l.index = 1;
-                                // Japan's Vol. 1 goes back to the row it left.
-                                if !first {
+                                // Japan's Vols. 1 and 2 go back to the row they left.
+                                if !early {
                                     l.select = l.my - 1;
                                 }
                             } else {
@@ -764,10 +765,10 @@ pub fn equipment_menu_disp(m: &mut MenuCtrl, x: &mut Ctx) {
     let p = page(x, id, l.page);
     let a = m.alpha;
     let fr = x.frame_rate;
-    let first = x.texts.volume.first();
+    let japan = x.texts.volume.japan();
     let low = page_drop(x);
     let rise = icon_rise(x);
-    let name_x = if first { 64.0 } else { 66.0 };
+    let name_x = if japan { 64.0 } else { 66.0 };
     m.win.set_colour(7);
     m.win.set_alpha(a);
     for (dx, dy, f) in [(39.0, 16.0, 0), (214.0, 32.0, 1), (46.0, 260.0, 2), (46.0, 68.0, 3), (228.0, 182.0, 4)] {
@@ -794,8 +795,8 @@ pub fn equipment_menu_disp(m: &mut MenuCtrl, x: &mut Ctx) {
     for (n, dy) in [(0, 30.0), (2, 86.0)] {
         (k6.dx, k6.dy) = (50.0, dy + low);
         k6.make_packet(n);
-        // Japan's Vol. 1 leaves the second half where the first ends.
-        if !first {
+        // The Japanese discs leave the second half where the first ends.
+        if !japan {
             k6.dx = 116.0;
         }
         k6.make_packet(n + 1);
@@ -823,18 +824,20 @@ pub fn equipment_menu_disp(m: &mut MenuCtrl, x: &mut Ctx) {
         disp_scroll_bar(&mut m.win, 10, i32::from(l.y), i32::from(l.dy), i32::from(l.my));
     }
     // The candidates; the cursor's number tells the three parts apart, on
-    // Japan's Vol. 1 hardly.
-    let part = if first { 1 } else { 100 };
+    // the Japanese discs hardly.
+    let part = if japan { 1 } else { 100 };
     m.kanji.set_colour(7);
     m.kanji.set_alpha(a);
     slot_rows(&mut m.kanji);
     m.kanji.set_alpha(a);
+    let names = Names::of_member(x, m.menu, id, false);
     let mut buf = Vec::new();
     let mut n = 0i32;
     for (k, &item) in p.list.iter().enumerate() {
         if (k as i32) < i32::from(l.dy) {
             continue;
         }
+        m.kanji.rgb = names.colour(x, (p.cat, item), 7);
         push_slot(x.texts.volume, &mut buf, &name(item));
         let y = from_int(n * 19 + 106) + low;
         if l.index == 1 && n == i32::from(l.select) - i32::from(l.dy) {
@@ -873,7 +876,7 @@ pub fn equipment_menu_disp(m: &mut MenuCtrl, x: &mut Ctx) {
     if l.index == 2 {
         let (sx, sy) = (i32::from(l.sx), i32::from(l.sy));
         let (cx, cy, w) = grid_cell(x, sx, sy).unwrap_or((220, 196 + low as i32, 40));
-        let part = if first { 0 } else { 200 };
+        let part = if japan { 0 } else { 200 };
         m.cursor.disp(
             &mut m.win,
             SelectBox { x: from_int(cx), y: from_int(cy), w, sn: sy + part + sx * 10, alpha: a, df: 3 },

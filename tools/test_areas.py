@@ -102,7 +102,7 @@ class TestAreas(unittest.TestCase):
         # six words and the areas 118 to 125.
         first = volume.DISC == "infection-jp"
         self.assertEqual(len(self.data.words), 299 if first else 305)
-        self.assertEqual(len(self.data.events), 118 if first else 126 if volume.NAME == "infection" else 127)
+        self.assertEqual(len(self.data.events), 118 if first else 127 if volume.LATER else 126)
 
     def test_areas_match_game(self):
         check_volume(self, self.eemu, self.areas, self.prog, self.data, 60)
@@ -129,10 +129,10 @@ class TestAreas(unittest.TestCase):
         self.assertEqual([n for _, n in e["enemies"]], want)
 
     def test_substitutes(self):
-        # volumeNum; from Mutation on ccGetEventAreaInfo has substitute
+        # volumeNum; from Japan's Vol. 3 on ccGetEventAreaInfo has substitute
         # records for events 47 and 71.
         self.assertEqual(self.data.volume, volume.number())
-        self.assertEqual(sorted(self.data.substitutes), [] if volume.NAME == "infection" else [47, 71])
+        self.assertEqual(sorted(self.data.substitutes), [47, 71] if volume.AFTER_INF else [])
 
 
 class TestOtherVolumes(unittest.TestCase):

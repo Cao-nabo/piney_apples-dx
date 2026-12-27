@@ -56,7 +56,7 @@ UP, RIGHT, DOWN, LEFT, START = 0x1000, 0x2000, 0x4000, 0x8000, 0x800
 CTOR, MAIN, SINIT, DRAW_WINDOW = inf_va(0x00419520), inf_va(0x00414310), inf_va(0x00469e60), inf_va(0x00415ed0)
 # The class as Infection has it, at this disc's own offsets.
 AT = functools.partial(volume.member, "NameEntry_Control")
-KANJI, KANJI_TYPE = (0xE0, volume.member("ccKanji", 0xd4)) if volume.JAPAN else (0xE8, 0xD4)
+KANJI, KANJI_TYPE = (0xE0, volume.member("ccKanji", 0xd4)) if volume.EARLY else (0xE8, 0xD4)
 KANJI_FLG = AT(0x204) if volume.JAPAN else None
 # spcParam[0]: the name pointer LoadGame sets, maxHP, maxSP.
 SPC_NAME, SPC_HP, SPC_SP = 0x7488, 0x74ac, 0x74ae
@@ -401,7 +401,7 @@ class NameEntryAgainstGame(unittest.TestCase):
         d.type(b"bal Mung")
         d.menu(3)                           # a forbidden name: Err 3
         self.assertEqual(d.st()["Err"], 3)
-        if volume.NAME != "infection":
+        if volume.LATER:
             # From Mutation on three more (CheckName's loop to 24, MUT
             # desktop.prg 0x0042bf90).
             typed = 8

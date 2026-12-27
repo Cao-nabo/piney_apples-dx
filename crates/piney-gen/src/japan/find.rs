@@ -19,33 +19,51 @@ use crate::volume::{self, Volume};
 
 const NOT_THERE: &str = "not in the volume";
 const PLAIN_LETTERS: &str = "plain letters, no glyph codes";
+const MENU_BLOCK: &str = "MenuBlock, a table of the file's own there";
+const REFUSED: &str = "the 22 names CheckName refuses";
+const KITE: &str = "Kite's own name, filled up to eight characters";
+const CHOSEN_EARLIER: &str = "OnThinkMagic picks its spell before the cinema bars";
 const ONE_STORY: &str = "one table, whether or not the member's story has begun";
 
-/// Addresses decided by reading the two programs, where the functions that
-/// use a literal differ: the volume, the section, Infection's address, the
-/// volume's (None for one it has not) and why.
-const BY_HAND: &[(Volume, &str, u32, Option<u32>, &str)] = &[
-    (Volume::InfJp, "gcmn", 0x005E_BA90, None, "EnemyBurst gives every image one model"),
-    (Volume::InfJp, "gcmn", 0x005E_BE40, None, "OnThinkPrediction only calls one of four attacks"),
-    (Volume::InfJp, "gcmn", 0x005E_BE50, None, "OnThinkPrediction says nothing"),
-    (Volume::InfJp, "gcmn", 0x005E_BEE0, None, "OnThinkPrediction lays no skill"),
-    (Volume::InfJp, "gcmn", 0x005E_C260, None, "ccBoss05::SendMessage casts no spell"),
-    (Volume::InfJp, "gcmn", 0x0063_7F90, Some(0x005C_7D10), ONE_STORY),
-    (Volume::InfJp, "gcmn", 0x0063_7FF0, Some(0x005C_7D10), ONE_STORY),
-    (Volume::InfJp, "gcmn", 0x0063_8150, Some(0x005C_7E70), ONE_STORY),
-    (Volume::InfJp, "gcmn", 0x0063_81B0, Some(0x005C_7E70), ONE_STORY),
-    (Volume::InfJp, "gcmn", 0x0063_8310, Some(0x005C_7FD0), ONE_STORY),
-    (Volume::InfJp, "gcmn", 0x0063_8370, Some(0x005C_7FD0), ONE_STORY),
-    (Volume::InfJp, "gcmn", 0x0063_8800, Some(0x005C_8460), ONE_STORY),
-    (Volume::InfJp, "gcmn", 0x0063_8890, Some(0x005C_8460), ONE_STORY),
-    (Volume::InfJp, "gcmn", 0x006E_0140, None, "GtNewMenuDisp writes no title"),
-    (Volume::InfJp, "gcmn", 0x006D_FEC8, Some(0x0065_C558), PLAIN_LETTERS),
-    (Volume::InfJp, "gcmn", 0x006D_FED8, Some(0x0065_C548), PLAIN_LETTERS),
-    (Volume::InfJp, "gcmn", 0x006D_FEE0, Some(0x0065_C550), PLAIN_LETTERS),
-    (Volume::InfJp, "main", 0x0037_2C70, None, "ccFacePanel::Draw writes its numbers, no dashes"),
-    (Volume::InfJp, "desktop", 0x0042_C6B0, Some(0x0040_D230), "MenuBlock, a table of the file's own there"),
-    (Volume::InfJp, "desktop", 0x0042_C6C0, Some(0x0040_D280), "the 22 names CheckName refuses"),
-    (Volume::InfJp, "desktop", 0x0046_10C8, Some(0x0044_48D0), "Kite's own name, filled up to eight characters"),
+/// The volumes older than American Infection.
+const OLDER: &[Volume] = &[Volume::InfJp, Volume::MutJp];
+
+/// The volumes, the section, Infection's address, theirs (None for one they
+/// have not) and why.
+type ByHand = (&'static [Volume], &'static str, u32, Option<u32>, &'static str);
+
+/// Addresses decided by reading the programs, where the functions that use
+/// a literal differ.
+const BY_HAND: &[ByHand] = &[
+    (&[Volume::InfJp], "gcmn", 0x005E_BA90, None, "EnemyBurst gives every image one model"),
+    (OLDER, "gcmn", 0x005E_BE40, None, "OnThinkPrediction only calls one of four attacks"),
+    (OLDER, "gcmn", 0x005E_BE50, None, "OnThinkPrediction says nothing"),
+    (OLDER, "gcmn", 0x005E_BEE0, None, "OnThinkPrediction lays no skill"),
+    (OLDER, "gcmn", 0x005E_C260, None, "ccBoss05::SendMessage casts no spell"),
+    (&[Volume::InfJp], "gcmn", 0x0063_7F90, Some(0x005C_7D10), ONE_STORY),
+    (&[Volume::InfJp], "gcmn", 0x0063_7FF0, Some(0x005C_7D10), ONE_STORY),
+    (&[Volume::InfJp], "gcmn", 0x0063_8150, Some(0x005C_7E70), ONE_STORY),
+    (&[Volume::InfJp], "gcmn", 0x0063_81B0, Some(0x005C_7E70), ONE_STORY),
+    (&[Volume::InfJp], "gcmn", 0x0063_8310, Some(0x005C_7FD0), ONE_STORY),
+    (&[Volume::InfJp], "gcmn", 0x0063_8370, Some(0x005C_7FD0), ONE_STORY),
+    (&[Volume::InfJp], "gcmn", 0x0063_8800, Some(0x005C_8460), ONE_STORY),
+    (&[Volume::InfJp], "gcmn", 0x0063_8890, Some(0x005C_8460), ONE_STORY),
+    (&[Volume::InfJp], "gcmn", 0x006E_0140, None, "GtNewMenuDisp writes no title"),
+    (&[Volume::InfJp], "gcmn", 0x006D_FEC8, Some(0x0065_C558), PLAIN_LETTERS),
+    (&[Volume::InfJp], "gcmn", 0x006D_FED8, Some(0x0065_C548), PLAIN_LETTERS),
+    (&[Volume::InfJp], "gcmn", 0x006D_FEE0, Some(0x0065_C550), PLAIN_LETTERS),
+    (&[Volume::InfJp], "main", 0x0037_2C70, None, "ccFacePanel::Draw writes its numbers, no dashes"),
+    (&[Volume::InfJp], "desktop", 0x0042_C6B0, Some(0x0040_D230), MENU_BLOCK),
+    (&[Volume::MutJp], "desktop", 0x0042_C6B0, Some(0x0042_9890), MENU_BLOCK),
+    (&[Volume::InfJp], "desktop", 0x0042_C6C0, Some(0x0040_D280), REFUSED),
+    (&[Volume::MutJp], "desktop", 0x0042_C6C0, Some(0x0042_98E0), REFUSED),
+    (&[Volume::InfJp], "desktop", 0x0046_10C8, Some(0x0044_48D0), KITE),
+    (&[Volume::MutJp], "desktop", 0x0046_10C8, Some(0x0046_2070), KITE),
+    (&[Volume::OutJp], "desktop", 0x0042_C6B0, Some(0x0044_7D80), MENU_BLOCK),
+    (&[Volume::OutJp], "desktop", 0x0042_C6C0, Some(0x0044_7DD0), REFUSED),
+    (&[Volume::OutJp], "desktop", 0x0046_10C8, Some(0x0048_1300), KITE),
+    (&[Volume::OutJp], "main", 0x0037_81E0, Some(0x0039_2AE8), CHOSEN_EARLIER),
+    (&[Volume::OutJp], "gcmn", 0x005E_C410, Some(0x0061_5BB0), CHOSEN_EARLIER),
 ];
 
 /// A place as the list writes it.
@@ -252,7 +270,7 @@ impl Pair {
     fn by_pointer(&self, s: &Symbol) -> Option<Spot> {
         self.inf.relocs().iter().filter(|r| r.kind == 2 && r.addr == Some(s.value)).find_map(|r| {
             let (t, off) = self.inf.symbol_at(r.offset, 0).filter(|(t, _)| t.kind != STT_FUNC && !literal(&t.name))?;
-            let mine = self.named(t)?;
+            let mine = self.named(t).ok()??;
             (off < mine.size).then_some(())?;
             let va = self.own.u32(mine.value + off).ok().filter(|&w| self.own.mapped(w) && w != 0)?;
             let size = self.own.symbol_at(va, 0).filter(|x| x.1 == 0).map_or(0, |x| x.0.size);
@@ -263,23 +281,31 @@ impl Pair {
 
     /// The volume's symbol of Infection's `s`. Statics of several files may
     /// share a name; both programs link the files in one order, so the
-    /// second is the second as long as there are as many.
-    fn named(&self, s: &Symbol) -> Option<&Symbol> {
+    /// second is the second as long as there are as many. With more or
+    /// fewer of them it is the only one of the size, or not plain.
+    fn named(&self, s: &Symbol) -> Result<Option<&Symbol>, String> {
         let all = |p: &Program| -> BTreeSet<u32> {
             p.symbols.iter().filter(|t| t.name == s.name && t.value != 0).map(|t| t.value).collect()
         };
         let (ours, theirs) = (all(&self.inf), all(&self.own));
         if !theirs.is_empty() {
-            let at = ours.iter().position(|&va| va == s.value).filter(|_| ours.len() == theirs.len())?;
-            let va = *theirs.iter().nth(at)?;
-            return self.own.symbols.iter().find(|t| t.value == va && t.name == s.name);
+            let named = |va: u32| self.own.symbols.iter().find(|t| t.value == va && t.name == s.name);
+            if ours.len() == theirs.len() {
+                let at = ours.iter().position(|&va| va == s.value);
+                return Ok(at.and_then(|at| theirs.iter().nth(at)).and_then(|&va| named(va)));
+            }
+            let mut fit = theirs.iter().filter_map(|&va| named(va)).filter(|t| t.size == s.size);
+            return match (fit.next(), fit.next()) {
+                (Some(one), None) => Ok(Some(one)),
+                _ => Err(format!("{} tables of the name here, {} in Infection", theirs.len(), ours.len())),
+            };
         }
         let mut like = self.own.symbols.iter().filter(|t| match (own_static(&s.name), method(&s.name)) {
             (Some(base), _) => own_static(&t.name) == Some(base),
             (None, Some(of)) => t.kind == STT_FUNC && method(&t.name) == Some(of),
             (None, None) => false,
         });
-        like.next().filter(|t| like.all(|u| t.value == u.value))
+        Ok(like.next().filter(|t| like.all(|u| t.value == u.value)))
     }
 
     /// Whether two tables of one name hold the same type, by the DWARF of
@@ -301,7 +327,7 @@ impl Pair {
         let (s, off) = self.inf.symbol_at(inf, 0).ok_or("Infection names nothing there")?;
         let inf_size = if off == 0 { s.size } else { 0 };
         let name = if off == 0 { s.name.clone() } else { format!("{}+0x{off:x}", s.name) };
-        if let Some(&(.., va, why)) = BY_HAND.iter().find(|h| (h.0, h.1, h.2) == (v, sec, inf)) {
+        if let Some(&(.., va, why)) = BY_HAND.iter().find(|h| h.0.contains(&v) && (h.1, h.2) == (sec, inf)) {
             let size = va.and_then(|va| self.own.symbol_at(va, 0)).filter(|x| x.1 == 0).map_or(0, |x| x.0.size);
             return Ok(Found { va, inf_size, size, name, how: format!("by hand: {why}") });
         }
@@ -317,7 +343,7 @@ impl Pair {
                 }
                 None => return Err(format!("a literal only {users:?} use")),
             }
-        } else if let Some(mine) = self.named(s) {
+        } else if let Some(mine) = self.named(s)? {
             self.same_type(s, mine)?;
             (mine.value, mine.size, "name".to_string())
         } else {

@@ -10,7 +10,7 @@
 use piney_data::le::Le;
 use piney_data::save::{SaveData, by_id};
 use piney_data::tables::newgame::{ItemList, NewGame, SpcParamData};
-use piney_data::volume::{Game, Revision, Volume};
+use piney_data::volume::{Game, Volume};
 
 /// Entries of each trade list.
 pub const TRADE_ITEMS: usize = 16;
@@ -90,21 +90,25 @@ enum Extra {
 
 /// The later volumes' `NewGame(0)` after `InitTradeItem`, in the game's
 /// order: important item 5 (MUT); then item 70, two each of 0-5 and five
-/// each of 26-41 (OUT); then item 285, news 19-22 set to 3, mails 56-60,
-/// 62 and 63 cleared, two more each of 0-8 and five more of 26-41 (QUA).
+/// each of 26-41 (OUT; Japan's Vol. 3 stops at item 70); then item 285,
+/// news 19-22 set to 3, mails 56-60, 62 and 63 cleared, two more each of
+/// 0-8 and five more of 26-41 (QUA).
 fn new_game_extras(volume: Volume) -> Vec<Extra> {
     let mut out = Vec::new();
-    if !volume.later() {
+    if volume.game() == Game::Infection {
         return out;
     }
     out.push(Extra::Item(5, 1));
-    if volume.revision() < Revision::Out {
+    if volume.game() == Game::Mutation {
         return out;
     }
     out.push(Extra::Item(70, 1));
+    if volume == Volume::OutJp {
+        return out;
+    }
     out.extend((0..6).map(|id| Extra::Item(id, 2)));
     out.extend((26..42).map(|id| Extra::Item(id, 5)));
-    if volume.revision() < Revision::Qua {
+    if volume.game() == Game::Outbreak {
         return out;
     }
     out.push(Extra::Item(285, 1));

@@ -18,6 +18,7 @@ pub mod disp;
 pub mod items;
 pub mod menus;
 pub mod message;
+pub mod names;
 pub mod newgame;
 pub mod panel;
 pub mod render;

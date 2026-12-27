@@ -3,8 +3,8 @@
 //! equipment, with the carried and stored counts. OK goes by
 //! `ccCheckItemUseful`: used at once, TARGET (65), or refused; the Sprite
 //! Ocarina (13/1) asks "Return to the field." first and only in a
-//! dungeon. Japan's Vol. 1 plays it without the question and shows no
-//! counts. The steps are in docs/engine/field-ui.md (Items).
+//! dungeon (Japan's Vol. 1 plays it at once); Japan's Vols. 1 and 2 show
+//! no counts. The steps are in docs/engine/field-ui.md (Items).
 
 use piney_battle::rules::item::item_useful;
 use piney_data::save::bag;
@@ -16,6 +16,7 @@ use crate::items::{self, ITEMS, Item};
 use crate::menus::check_operate;
 use crate::menus::skill::tab_frame;
 use crate::menus::system::{extract_menu, push_msg_requests};
+use crate::names::Names;
 use crate::spr::{Grid, font_type, make_num, slot_rows};
 use crate::window::set_type;
 use piney_desktop::draw::kanji::slots::push_slot;
@@ -307,15 +308,15 @@ fn held(list: impl Iterator<Item = Item>) -> i32 {
 fn row_colour(m: &mut MenuCtrl, x: &mut Ctx, it: Item, s: usize, row: i32) -> Option<usize> {
     if m.menu == 5 {
         let grey = item_greyed(x, it);
-        if x.texts.volume.first() {
-            // Japan's Vol. 1 keeps the greys in reverseHead, a bit a place
+        if x.texts.volume.early() {
+            // Japan's Vols. 1 and 2 keep the greys in reverseHead, a bit a place
             // in the list.
             let bit = 1u32.wrapping_shl(s as u32);
             m.reverse_head = if grey { m.reverse_head | bit } else { m.reverse_head & !bit };
         }
         return Some(if grey { 0 } else { 7 });
     }
-    if x.texts.volume.first() {
+    if x.texts.volume.early() {
         return None;
     }
     // Elf's Haven: a row its reverseHead bit greys (0x0052f3e0).
@@ -328,7 +329,7 @@ fn row_colour(m: &mut MenuCtrl, x: &mut Ctx, it: Item, s: usize, row: i32) -> Op
 }
 
 /// The bag's count of 40 and, for Kite, the item box's of 99 (none on
-/// Japan's Vol. 1).
+/// Japan's Vols. 1 and 2).
 fn counts_disp(m: &mut MenuCtrl, x: &Ctx, pc: usize, is_player: bool) {
     font_type(&mut m.font, 1);
     m.font.set_colour(7);
@@ -356,7 +357,7 @@ pub fn item_menu_disp(m: &mut MenuCtrl, x: &mut Ctx) {
     let pc = who.as_ref().map(|v| &v.1).or(x.world.player()).map_or(0, |c| c.id.max(0) as usize).min(17);
     let page = m.lists[i].page;
     let list = items::item_list(&x.texts.items, x.save, pc, i32::from(page));
-    if !x.texts.volume.first() {
+    if !x.texts.volume.early() {
         counts_disp(m, x, pc, is_player);
     }
     let c = if m.exception_disp == 1 { 7 } else { 0 };
@@ -379,6 +380,7 @@ pub fn item_menu_disp(m: &mut MenuCtrl, x: &mut Ctx) {
     slot_rows(&mut m.setting[1]);
     font_type(&mut m.font, 1);
     let dy = i32::from(m.lists[i].dy);
+    let names = Names::listed(x, m.menu);
     let mut buf = Vec::new();
     let (mut row, mut kanji) = (0i32, 0usize);
     for (s6, &it) in list.iter().enumerate() {
@@ -387,11 +389,15 @@ pub fn item_menu_disp(m: &mut MenuCtrl, x: &mut Ctx) {
         }
         let name = x.texts.items.item_name(i32::from(it.cat), i32::from(it.id));
         push_slot(x.texts.volume, &mut buf, &name);
-        if let Some(c) = row_colour(m, x, it, s6, s6 as i32 - dy) {
+        let own = row_colour(m, x, it, s6, s6 as i32 - dy);
+        if own.is_some() {
             for s in [&mut m.setting[kanji], &mut m.item_icon, &mut m.font] {
-                s.set_colour(c);
                 s.set_alpha(m.kanji_alpha);
             }
+        }
+        let rgb = names.colour(x, (i32::from(it.cat), i32::from(it.id)), own.unwrap_or(c));
+        for s in [&mut m.setting[kanji], &mut m.item_icon, &mut m.font] {
+            s.rgb = rgb;
         }
         let y = (row + (kanji as i32) * 8) * 20 + 112;
         m.item_icon.dx = 51.0;

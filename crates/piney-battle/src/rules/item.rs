@@ -110,7 +110,7 @@ pub enum GiftRule {
 
 impl GiftRule {
     pub fn of(v: piney_data::volume::Volume) -> GiftRule {
-        if v.later() { GiftRule::Weighed } else { GiftRule::Price }
+        if v.after_inf() { GiftRule::Weighed } else { GiftRule::Price }
     }
 }
 
@@ -383,7 +383,7 @@ pub enum Step {
     EffHeal(Who),
     /// `ccMenuCtrl::CloseMenuDisp()`.
     CloseMenuDisp,
-    /// From Mutation on, `ccSnd` +0x139 set: the skill words and voices
+    /// From Japan's Vol. 3 on, `ccSnd` +0x139 set: the skill words and voices
     /// stay silent (`ccWordsPlay`, `ccVoiceRequest`) until the Grunty is
     /// left (`ccThPucciguso`) or the next file list loads.
     VoicesOff,
@@ -644,8 +644,8 @@ pub struct ItemCx<'a> {
 
 /// `ccUseItemRequest(cp, tp, code, pn)` (gcmn 0x0057aa80): `cp` uses item
 /// `code` on `tp`; `pn` is the kind of Grunty the flute calls (0-8, else
-/// 0; Japan's Vol. 1 picks it here instead). Applies the item's effects (see the module's overview) and returns
-/// the whole use as [`Step`]s. A negative code does nothing. A recovery
+/// 0; Japan's Vols. 1 and 2 pick it here instead). Applies the item's effects
+/// (see the module's overview) and returns the whole use as [`Step`]s. A negative code does nothing. A recovery
 /// item needs `tp` on a command list (`ccCheckTarget`). An item code
 /// outside categories 10-15, or a recovery or spell row past its table,
 /// casts no skill here (the game reads a skill id from unrelated memory).
@@ -665,7 +665,7 @@ pub fn use_item_request(cx: &mut ItemCx, cp: usize, tp: usize, code: i32, pn: i3
     let pos = scene.chars[tp].pos;
     let (ctp, ccp) = (Who::Char(tp), Who::Char(cp));
     let item_sid = |t: &Tables| t.item(code).map(|p| p.skill_id);
-    let (first, later) = (t.volume.first(), t.volume.later());
+    let (first, early, later) = (t.volume.first(), t.volume.early(), t.volume.later());
     let running = env.running_attack;
     match cat {
         category::RECOVERY => {
@@ -716,7 +716,7 @@ pub fn use_item_request(cx: &mut ItemCx, cp: usize, tp: usize, code: i32, pn: i3
             let told = by_player && env.player == Some(tp);
             if told {
                 out.push(Step::Se(92));
-                if first {
+                if early {
                     out.push(Step::CloseMenuDisp);
                 }
                 out.push(Step::Frames(8));
@@ -726,7 +726,7 @@ pub fn use_item_request(cx: &mut ItemCx, cp: usize, tp: usize, code: i32, pn: i3
                 out.push(Step::OpenInfo(Info::StatusUp { stat, amount }));
                 out.push(Step::PanelStatus(3));
                 out.push(Step::BgStatus(1));
-                if first {
+                if early {
                     out.push(Step::SleepAllThread);
                     out.push(Step::StillOn);
                 }
@@ -756,7 +756,7 @@ pub fn use_item_request(cx: &mut ItemCx, cp: usize, tp: usize, code: i32, pn: i3
             1 => {
                 out.push(Step::Se(96));
                 env.dne_flag = 1;
-                if !first {
+                if !early {
                     out.push(Step::DisableThEvent);
                 }
                 if by_player && env.control_mode == 0 {
@@ -788,12 +788,12 @@ pub fn use_item_request(cx: &mut ItemCx, cp: usize, tp: usize, code: i32, pn: i3
         category::IMPORTANT => match id {
             // (notes later volumes have)
             68 | 287..=290 if first => {}
-            49 if first => {
+            49 if early => {
                 let roll = rng.rand();
-                grunty_first(env, roll, &mut out);
+                grunty_early(env, roll, &mut out);
             }
             49 => {
-                if later {
+                if t.volume.after_inf() {
                     out.push(Step::VoicesOff);
                 }
                 grunty(scene, env, pn, &mut out)
@@ -865,9 +865,10 @@ fn grunty(scene: &mut Scene, env: &mut ItemEnv, pn: i32, out: &mut Vec<Step>) {
     }
 }
 
-/// The flute on Japan's Vol. 1: it picks the Grunty itself, or says none is
-/// grown; Kite can die and the enemies keep their conditions while it comes.
-fn grunty_first(env: &mut ItemEnv, roll: i32, out: &mut Vec<Step>) {
+/// The flute on Japan's Vols. 1 and 2: it picks the Grunty itself, or says
+/// none is grown; Kite can die and the enemies keep their conditions while it
+/// comes.
+fn grunty_early(env: &mut ItemEnv, roll: i32, out: &mut Vec<Step>) {
     let Some(kind) = grunty_called(&env.grunties, roll) else {
         out.extend([Step::OpenInfo(Info::NoGrunty), Step::Frames(8), Step::WaitMessage, Step::CloseMessage]);
         return;
@@ -937,7 +938,7 @@ pub fn menu_use_item(
 /// ([`consume_item_list`]). Returns the steps and what is left. This is
 /// `ccAI::UseItem` (gcmn 0x00589410) once the party AI's checks pass, and the
 /// ocarina command of `ChatCommandExecute` (the call at 0x0058d558: code 13:1
-/// on itself). From Mutation on the member then remarks on it
+/// on itself). After America's Infection the member then remarks on it
 /// ([`Step::UseItemRemark`]).
 pub fn ai_use_item(cx: &mut ItemCx, save: &mut SaveData, ch: usize, target: usize, code: i32) -> (Vec<Step>, i32) {
     let mut steps = use_item_request(cx, ch, target, code, 0);
@@ -945,7 +946,7 @@ pub fn ai_use_item(cx: &mut ItemCx, save: &mut SaveData, ch: usize, target: usiz
     let (cat, id) = (code >> 16, code & 0xffff);
     let n = stack_num(save, char_id, cat, id);
     let left = consume_item_list(save, char_id, code);
-    if cx.t.volume.later() {
+    if cx.t.volume.after_inf() {
         steps.push(Step::UseItemRemark { last: n == 1, code });
     }
     (steps, left)

@@ -116,8 +116,7 @@ fn first_difference(got: &[u8], want: &[u8]) -> String {
 
 /// The Bridge as the harness's hooks see the rest of the game: windows,
 /// streams, overlays and name entry finish at once and are logged with
-/// their frame; the save, the mode, the story areas and `grunty_mail` are
-/// the Bridge's.
+/// their frame; the save, the mode and the story areas are the Bridge's.
 struct Logged<'a> {
     b: Bridge<'a>,
     frame: u64,
@@ -142,9 +141,6 @@ impl Host for Logged<'_> {
     }
     fn story_area(&self, area: i16) -> Option<StoryArea> {
         self.b.story_area(area)
-    }
-    fn grunty_mail(&mut self) {
-        self.b.grunty_mail();
     }
     fn generate_area(&mut self, words: [Option<i32>; 3]) {
         self.b.generate_area(words);
@@ -287,14 +283,20 @@ fn check(iso: &Path, want: &Opening, what: &str) {
 #[test]
 fn openings_match_the_game() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    for (volume, suffix) in
-        [(Volume::InfJp, "_jp"), (Volume::Inf, ""), (Volume::Mut, "_mut"), (Volume::Out, "_out"), (Volume::Qua, "_qua")]
-    {
+    for (volume, suffix) in [
+        (Volume::InfJp, "_jp"),
+        (Volume::MutJp, "_mut_jp"),
+        (Volume::OutJp, "_out_jp"),
+        (Volume::Inf, ""),
+        (Volume::Mut, "_mut"),
+        (Volume::Out, "_out"),
+        (Volume::Qua, "_qua"),
+    ] {
         let Some(iso) = check_disc(volume) else { continue };
         let new = std::fs::read_to_string(root.join(format!("tests/opening_fixture{suffix}.txt"))).unwrap();
         check(&iso, &parse(&new), &format!("{volume} New Game"));
         // Infection's title has no CONVERT.
-        if !volume.later() {
+        if volume.number() == 1 {
             continue;
         }
         let convert = root.join(format!("../../work/analysis/openings/convert_{}.txt", volume.dir()));

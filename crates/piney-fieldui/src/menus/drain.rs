@@ -250,7 +250,7 @@ struct Movies {
     other: i32,
 }
 
-/// Infection's; from Mutation on the enemies' and the fallbacks move to
+/// Infection's; after it the enemies' and the fallbacks move to
 /// 115-117 and ids 5-7 get streams of their own (MUT 0x005515f8 -
 /// 0x005516ec, the same in Outbreak and Quarantine).
 const INF_MOVIES: Movies =
@@ -266,7 +266,7 @@ impl Movies {
     fn of(volume: piney_data::volume::Volume) -> &'static Movies {
         match volume.revision() {
             Revision::InfJp => &INF_JP_MOVIES,
-            _ if volume.later() => &LATER_MOVIES,
+            _ if volume.after_inf() => &LATER_MOVIES,
             _ => &INF_MOVIES,
         }
     }
@@ -422,8 +422,8 @@ fn run(m: &mut MenuCtrl, x: &mut Ctx, r: Resume) -> Flow {
                 if side.id != 29 {
                     let line = t.warn((side.id + 2).clamp(0, 33) as usize);
                     open_info(m, x, &title, Some(&line));
-                } else if side.lost >= i32::from(x.texts.volume.first()) {
-                    // Japan's Vol. 1 takes item code 0 for nothing lost.
+                } else if side.lost >= i32::from(x.texts.volume.early()) {
+                    // Japan's Vols. 1 and 2 take item code 0 for nothing lost.
                     let mut line = x.texts.items.item_name(side.lost >> 16, side.lost & 0xffff);
                     line.extend_from_slice(&t.warn(31));
                     open_info(m, x, &title, Some(&line));

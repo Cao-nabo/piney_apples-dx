@@ -66,17 +66,18 @@ TCAM, BCAM, CAMID = inf_va(0x00383CE0), inf_va(0x00383D50), inf_va(0x0037897C)
 PLW_CHAR = inf_va(0x00730300)
 TRANSFER = [0, fb(1000.0), fb(200.0), ONE]
 IDLE = (0, 0, 0, 0, 0, 0, [0] * 12)
-# Mutation on, a float at +0xdc (the eye's lift, 0 but for ccBoss08_c)
+# Japan's Vol. 3 on, a float at +0xdc (the eye's lift, 0 but for ccBoss08_c)
 # puts Xrot to the count 4 further and, aligned, RotZ on 0x10 further; the
 # camera is 0x150 bytes.
-LATER = volume.NAME != "infection"
+LATER = volume.AFTER_INF
 FIRST = volume.DISC == "infection-jp"
-SIZE = 0x150 if LATER else volume.classes(ELF)["ccBossCam"][0] if FIRST else 0x140
+EARLY = volume.EARLY
+SIZE = 0x150 if LATER else volume.classes(ELF)["ccBossCam"][0] if EARLY else 0x140
 
 
 def off(o):
     """A ccBossCam member's (Infection's offset) offset on this volume."""
-    if FIRST:
+    if EARLY:
         return volume.member("ccBossCam", o)
     if not LATER or o < 0xDC:
         return o

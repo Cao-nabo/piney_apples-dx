@@ -4685,7 +4685,9 @@ dependencies = [
  "piney-input",
  "piney-probe",
  "piney-render",
+ "piney-rules",
  "serde",
+ "tracing",
 ]
 
 [[package]]

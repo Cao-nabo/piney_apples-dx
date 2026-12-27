@@ -239,20 +239,26 @@ impl EvParty<'_> {
     /// off, `bodyHit` into the world (`HitEnable`) - and one in acts 9-11
     /// stands (act 2, old act -1); then `ccAI::ManualMode` when it has an
     /// AI: `manualSW`, `gDeg` its heading (`RAD2DEG`), `gRotSp` 64,
-    /// `remoteCmd` 0.
+    /// `remoteCmd` 0. Japan's Vol. 2 brings one already under manual control
+    /// and away (act 14) back without showing him yet.
     pub fn manual_mode_ai(&mut self, ch: usize, ev: i32) {
         if ev == 1 && !self.roster.party.annihilated(self.scene) {
             if self.scene.chars[ch].cond[cond::DEAD] != 0 {
                 let c = &mut self.scene.chars[ch];
                 c.cond[cond::DEAD] = 0;
-                c.spc_char.cloak = ONE;
                 c.spc_char.flags &= !spc_flag::GHOST;
+                let away = self.volume == Volume::MutJp
+                    && c.spc_char.act_num == 14
+                    && self.crew.ais.get(&ch).is_some_and(|a| a.manual_sw);
                 let s = self.crew.spc.entry(ch).or_default();
                 s.ghost = false;
-                let mut hit = s.body_hit;
-                self.world.hit_switch(ch, &mut hit, true);
-                self.crew.spc.entry(ch).or_default().body_hit = hit;
-                self.scene.chars[ch].spc_char.hit_enabled = hit.sw;
+                if !away {
+                    self.scene.chars[ch].spc_char.cloak = ONE;
+                    let mut hit = s.body_hit;
+                    self.world.hit_switch(ch, &mut hit, true);
+                    s.body_hit = hit;
+                    self.scene.chars[ch].spc_char.hit_enabled = hit.sw;
+                }
             }
             let act = self.scene.chars[ch].spc_char.act_num;
             if matches!(act, 9..=11) {
@@ -638,7 +644,7 @@ pub struct HoldReach<'a> {
 /// menus, the camera, the party and the entry control); in the frame the task
 /// started it only sets itself up. Types 5 and 6 hold each listed enemy of
 /// base type bit `1 << type` and id `code` (`EntryAffect(0, 5, 0, 0, 0)`), and
-/// for `code` 130 turn it to Kite at once (not on Japan's Vols. 1 and 2);
+/// for `code` 130 turn it to Kite at once (not on Japan's Vols. 1 to 3);
 /// type 7 holds the boss `code` names.
 /// `kite` is `plw.pw` (the game reads through it without a check).
 pub fn hold_frame(
@@ -665,7 +671,7 @@ pub fn hold_frame(
                 if scene.chars[c].ty() & bit != 0 && i32::from(scene.chars[c].id()) == task.code {
                     affect::entry_affect(t, scene, ctx, c, affect::Affect { by: None, kind: 5, p: [0; 3] }, rng, ev);
                     if task.code == 130
-                        && ctx.volume.revision() >= Revision::Inf
+                        && !ctx.volume.japan()
                         && let Some(k) = kite
                     {
                         let d = geom::get_dirc(scene.chars[c].pos, scene.chars[k].pos);

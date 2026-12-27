@@ -1,9 +1,9 @@
 //! Finding the event tables through the game's code, without symbols; the same
-//! patterns hold on the American volumes and on Japanese Vol. 1
+//! patterns hold on the American volumes and on Japanese Vols. 1 to 3
 //! (`docs/engine/event-vm.md`, Finding the tables). `ccEvent::Execute` and
 //! `CheckOpen` are the only loops shaped `lw a,0(p); addiu b,a,2; sw b,0(p);
 //! lh c,0(a); beqz c; sltiu at,c,N` (N is 41 for CheckOpen, 168-170 for
-//! Execute by volume; 39 and 157 on the Japanese one); the jump table is the
+//! Execute by volume; 39 and 157, 41 and 165, 41 and 169 on the Japanese three); the jump table is the
 //! `lui`/`addiu` pair after the bound. `eventTbl` is indexed right after the
 //! divide by 50 (`lui 0x51eb`) in `eventSub` and `ccEventFlagSet`; `evMsgTblp`
 //! and `evMsgTbl` are the first two addresses Execute's message case (6) builds.
@@ -17,8 +17,12 @@ use piney_data::volume::Volume;
 pub enum Dialect {
     /// `.hack//Kansen Kakudai`: 157 Execute entries, in an older numbering.
     InfectionJp,
+    /// `.hack//Akusei Heni`: 165 entries, Infection's but for its last three.
+    MutationJp,
     /// `.hack//Infection`: 168 Execute entries, code 99 without an operand.
     Infection,
+    /// `.hack//Shinshoku Osen`: 169 entries, Infection's and Mutation's 168.
+    OutbreakJp,
     /// `.hack//Mutation`: 169 entries, 99 takes a level, 168 added.
     Mutation,
     /// `.hack//Outbreak`: 170 entries; 169's entry is the default, so the game steps over it.
@@ -28,14 +32,23 @@ pub enum Dialect {
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 5] =
-        [Dialect::InfectionJp, Dialect::Infection, Dialect::Mutation, Dialect::Outbreak, Dialect::Quarantine];
+    pub const ALL: [Dialect; 7] = [
+        Dialect::InfectionJp,
+        Dialect::MutationJp,
+        Dialect::Infection,
+        Dialect::OutbreakJp,
+        Dialect::Mutation,
+        Dialect::Outbreak,
+        Dialect::Quarantine,
+    ];
 
     /// The disc whose scripts are written in it.
     pub fn disc(self) -> Volume {
         match self {
             Dialect::InfectionJp => Volume::InfJp,
+            Dialect::MutationJp => Volume::MutJp,
             Dialect::Infection => Volume::Inf,
+            Dialect::OutbreakJp => Volume::OutJp,
             Dialect::Mutation => Volume::Mut,
             Dialect::Outbreak => Volume::Out,
             Dialect::Quarantine => Volume::Qua,
@@ -170,8 +183,11 @@ pub fn locate(exe: &Executable) -> Result<Layout> {
     let cases: Vec<u32> = (0..ex_count).map(|i| exe.u32(table + 4 * i).unwrap_or(0)).collect();
     let dialect = match ex_count {
         157 => Dialect::InfectionJp,
+        165 => Dialect::MutationJp,
         168 => Dialect::Infection,
-        169 => Dialect::Mutation,
+        // Mutation's 99 begins by reading its operand (`lw`).
+        169 if exe.u32(cases[99]).is_some_and(|w| op(w) == 0x23) => Dialect::Mutation,
+        169 => Dialect::OutbreakJp,
         170 if cases[169] == ex_loop => Dialect::Outbreak,
         170 => Dialect::Quarantine,
         n => return Err(Error::Format(format!("Execute has {n} cases, which no volume has"))),

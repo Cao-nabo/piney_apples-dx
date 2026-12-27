@@ -45,9 +45,9 @@ STREAM, READER, INDEX, OBJ, SYS, MATS = 0x01800000, 0x01801000, 0x01802000, 0x01
 TYPE_OBJ = 0x100
 STALE = 0xDEADBEEF
 # The DATA.BIN files with F_Obj records: the enemies' and the desktop's on
-# every disc, the ending's from Outbreak on.
+# every disc, the ending's from America's Outbreak on.
 DATA_FILES = {"eex1.cmp", "eii1.cmp", "elgx.cmp", "xddesk01.cmp"} | (
-    {"ending.cmp"} if volume.NAME in ("outbreak", "quarantine") else set())
+    {"ending.cmp"} if volume.DISC in ("outbreak", "quarantine") else set())
 
 
 def build():
@@ -109,8 +109,8 @@ class FObjAgainstGame(unittest.TestCase):
             for line in p.stdout:
                 self.check(line.split())
         self.assertEqual(p.returncode, 0)
-        # The Japanese Vol. 1 has no elgx.cmp.
-        files = DATA_FILES - {"elgx.cmp"} if volume.FIRST else DATA_FILES
+        # Japan's Vols. 1 and 2 have no elgx.cmp.
+        files = DATA_FILES - {"elgx.cmp"} if volume.EARLY else DATA_FILES
         self.assertEqual(set(self.data), files)
         self.assertEqual(set(self.held), {"anm", "bits", "entry"})
         records = sum(self.data.values()) + sum(n for _, n in self.files)

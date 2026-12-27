@@ -90,13 +90,14 @@ fn rem(a: i32, b: i32) -> i32 {
 /// `ccSkill::FallSystem` (gcmn 0x00577a30). From Mutation on (MUT gcmn
 /// 0x0059d1e0) it aims at [`Spell::aim`] and lets the caster go at count
 /// 120 or at the end, whichever is first, instead of at count 0 (still
-/// then when the target is gone). On Vol. 1 of Japan (gcmn 0x00524e90) a
+/// then when the target is gone), and Japan's Vol. 3 lets go like that too.
+/// On Vol. 1 of Japan (gcmn 0x00524e90) a
 /// meteor hurts nobody once the target is gone.
 pub fn fall_system(ctrl: &mut EffectCtrl, cx: &mut Cx, k: usize) {
     const START: i16 = 20;
     const RELEASE: i16 = 120;
     let attr = cx.spells.runs[k].attr(&cx.spells.data);
-    let inf = !cx.assets.volume.later();
+    let inf = !cx.assets.volume.after_inf();
     // From Mutation on: the caster let go early, before count 120.
     let early = |cx: &mut Cx, s: &Spell| {
         if !inf && s.count < RELEASE {
@@ -218,7 +219,8 @@ fn delay(cx: &Cx, level: i32) -> i16 {
 }
 
 /// A meteor: `FallSystem`'s throw at count 20 (and on). Vol. 1 of Japan
-/// spreads them over a big target as over a small one, and has no ceiling.
+/// spreads them over a big target as over a small one; neither it nor its
+/// Vol. 2 has the ceiling.
 fn throw(ctrl: &mut EffectCtrl, cx: &mut Cx, k: usize, t: CharRef, attr: i32) {
     let s: Spell = cx.spells.runs[k].clone();
     let aim = s.aim(cx.assets.volume);
@@ -239,7 +241,7 @@ fn throw(ctrl: &mut EffectCtrl, cx: &mut Cx, k: usize, t: CharRef, attr: i32) {
     p[3] = ONE;
     let top = ee::add(p[2], ee::add(0x43fa_0000, ee::add(zz, cx.host.char_height(t))));
     p[2] = top;
-    if !cx.first() && !ee::lt(top, 0x4461_0000) {
+    if !cx.early() && !ee::lt(top, 0x4461_0000) {
         let (area, dungeon, field_type) = cx.host.area();
         if (field_type == 4 && dungeon == 0) || area == 2 {
             p[2] = 0x445e_8000;
