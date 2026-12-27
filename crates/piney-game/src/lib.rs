@@ -309,7 +309,9 @@ impl App {
                     renderer.set_scale(self.screen.render_scale);
                 }
             }
-            Key::HudScale | Key::MinimapScale => self.mode.set_hud(self.screen.hud()),
+            Key::HudScale | Key::MinimapScale | Key::PartyPanelScale | Key::SplitHudSizing => {
+                self.mode.set_hud(self.screen.hud());
+            }
             Key::HoldToAttack => self.mode.set_hold_to_attack(self.run.get(Key::HoldToAttack).as_bool()),
             Key::InvertCameraY => self.mode.set_invert_camera_y(self.run.get(Key::InvertCameraY).as_bool()),
             Key::PortalClearBonus => {

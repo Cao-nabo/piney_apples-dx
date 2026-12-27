@@ -422,15 +422,24 @@ fn settings_go_through_postcard() {
     }
 }
 
-/// The minimap's size is its own setting, a share of the HUD's: the
-/// default leaves it at the HUD's, as before it was a setting.
+/// Whole HUD alone sizes the party panels and the minimap together;
+/// Split HUD sizing sizes Party panels and Minimap size on their own
+/// instead, neither stepping on Whole HUD or each other.
 #[test]
-fn the_minimap_takes_a_share_of_the_hud() {
+fn whole_hud_or_split_hud_sizing() {
     let mut s = Settings::default();
     assert_eq!(s.display().hud(), crate::mode::Hud { scale: 1.0, minimap: 1.0 });
+    // Whole HUD: Party panels and Minimap size (left as 0.6 and 0.5) do
+    // not reach the game.
     s.set(Key::HudScale, Value::Float(0.8));
+    s.set(Key::PartyPanelScale, Value::Float(0.6));
     s.set(Key::MinimapScale, Value::Float(0.5));
-    assert_eq!(s.display().hud(), crate::mode::Hud { scale: 0.8, minimap: 0.5 });
+    assert_eq!(s.display().hud(), crate::mode::Hud { scale: 0.8, minimap: 1.0 });
+    // Split HUD sizing: Whole HUD (left as 0.8) does not reach the game;
+    // the minimap's own 0.5 against a 1.0 party panel is half of that.
+    s.set(Key::SplitHudSizing, Value::Bool(true));
+    s.set(Key::PartyPanelScale, Value::Float(1.0));
+    assert_eq!(s.display().hud(), crate::mode::Hud { scale: 1.0, minimap: 0.5 });
     assert_eq!(Key::MinimapScale.setting().section, Section::Display);
 }
 

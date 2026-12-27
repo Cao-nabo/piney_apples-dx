@@ -110,15 +110,31 @@ pub struct Display {
     /// 0 for no cap.
     pub fps_cap: u32,
     pub hud_scale: f32,
-    /// The minimap's share of the HUD's size.
+    /// The minimap's own size in Split HUD sizing; its share of
+    /// `hud_scale` is spent in Whole HUD mode instead ([`Display::hud`]).
     pub minimap_scale: f32,
+    /// Not the game's: the party panels' own size in Split HUD sizing
+    /// ([`Display::hud`]).
+    pub party_panel_scale: f32,
+    /// Not the game's: Whole HUD alone sizes the panels and the map
+    /// together (false), or Minimap size and Party panels each size their
+    /// own part (true) ([`Display::hud`]).
+    pub split_hud_sizing: bool,
     pub deflicker: bool,
 }
 
 impl Display {
-    /// The HUD's size and the minimap's share of it, as the game takes them.
+    /// The HUD's size and the minimap's share of it, as the game takes
+    /// them. In Split HUD sizing, `FieldUi::hud_scale` is spent on the
+    /// party panels and `FieldUi::minimap_scale` on the minimap's own
+    /// share of that, so a minimap of `minimap_scale` on its own, not a
+    /// share of the party panels, needs `minimap_scale / party_panel_scale`.
     pub fn hud(&self) -> crate::mode::Hud {
-        crate::mode::Hud { scale: self.hud_scale, minimap: self.minimap_scale }
+        if self.split_hud_sizing {
+            crate::mode::Hud { scale: self.party_panel_scale, minimap: self.minimap_scale / self.party_panel_scale }
+        } else {
+            crate::mode::Hud { scale: self.hud_scale, minimap: 1.0 }
+        }
     }
 }
 
@@ -278,6 +294,8 @@ impl Settings {
             fps_cap: int(Key::FpsCap),
             hud_scale: self.get(Key::HudScale).as_float() as f32,
             minimap_scale: self.get(Key::MinimapScale).as_float() as f32,
+            party_panel_scale: self.get(Key::PartyPanelScale).as_float() as f32,
+            split_hud_sizing: self.get(Key::SplitHudSizing).as_bool(),
             deflicker: self.get(Key::Deflicker).as_bool(),
         }
     }

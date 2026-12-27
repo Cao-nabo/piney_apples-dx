@@ -518,10 +518,22 @@ impl Launcher {
         let s = k.setting();
         let free = self.game_free();
         let v = self.options.get(k);
+        // Not the game's: Whole HUD and Split HUD sizing's own two
+        // (Party panels, Minimap size) never both take the pad or the
+        // mouse — only one pair actually reaches the game at a time
+        // (`piney_game::settings::Display::hud`).
+        let split = self.options.get(Key::SplitHudSizing).as_bool();
+        let size_enabled = match k {
+            Key::HudScale => free && !split,
+            Key::PartyPanelScale | Key::MinimapScale => free && split,
+            _ => free,
+        };
         let control = match (k, s.kind.control()) {
             // Not the game's: Small/Medium/Original quick picks beside the
             // slider, so a quick choice and a precise one both work.
-            (Key::HudScale | Key::MinimapScale, _) => self.slider_with_presets(s, v, free, cx),
+            (Key::HudScale | Key::PartyPanelScale | Key::MinimapScale, _) => {
+                self.slider_with_presets(s, v, size_enabled, cx)
+            }
             (_, Control::Switch) => self.switch(Target::Setting(k), v.as_bool(), free, cx),
             (_, Control::Segmented) => self.segmented(s, v, free, cx),
             (_, Control::Slider) => self.slider(s, v, free, cx),

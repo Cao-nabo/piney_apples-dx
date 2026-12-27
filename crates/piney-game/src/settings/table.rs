@@ -50,7 +50,9 @@ pub enum Key {
     Renderer,
     RenderScale,
     Widescreen,
+    SplitHudSizing,
     HudScale,
+    PartyPanelScale,
     MinimapScale,
     Vsync,
     FpsCap,
@@ -447,7 +449,7 @@ const fn pad_button(
 }
 
 /// Every setting, grouped by section.
-pub const TABLE: [Setting; 80] = [
+pub const TABLE: [Setting; 82] = [
     Setting::new(
         Key::Fullscreen,
         "fullscreen",
@@ -497,16 +499,42 @@ pub const TABLE: [Setting; 80] = [
         "Widescreen",
         "Stretches the picture to fill the window's own shape instead of a boxed 4:3.",
     ),
+    // Not the game's: on, Party panels and Minimap size each size their
+    // own part; off, Whole HUD alone sizes both together
+    // ([`crate::settings::Settings::hud`]).
+    Setting::new(
+        Key::SplitHudSizing,
+        "split_hud_sizing",
+        Section::Display,
+        Switch,
+        OFF,
+        "Split HUD sizing",
+        "Size the minimap and the party panels on their own, instead of one Whole HUD slider for both.",
+    )
+    .live(),
     Setting::new(
         Key::HudScale,
         "hud_scale",
         Section::Display,
         Float { min: 0.5, max: 1.0, step: 0.05, show: Show::Percent },
         Value::Float(1.0),
-        "HUD size",
-        "The panels and maps over the game, smaller and each toward its corner.",
+        "Whole HUD",
+        "The panels and the map over the game, together, smaller and each toward its corner. Off while Split HUD \
+         sizing is on.",
     )
     .flags(&[Flag::Takes("--hud-scale", "N")])
+    .live(),
+    Setting::new(
+        Key::PartyPanelScale,
+        "party_panel_scale",
+        Section::Display,
+        Float { min: 0.5, max: 1.0, step: 0.05, show: Show::Percent },
+        Value::Float(1.0),
+        "Party panels",
+        "The HP, SP and name panel for each party member (and the other panels beside them). On while Split HUD \
+         sizing is on.",
+    )
+    .flags(&[Flag::Takes("--party-panel-scale", "N")])
     .live(),
     Setting::new(
         Key::MinimapScale,
@@ -515,7 +543,7 @@ pub const TABLE: [Setting; 80] = [
         Float { min: 0.5, max: 1.0, step: 0.05, show: Show::Percent },
         Value::Float(1.0),
         "Minimap size",
-        "The map in the top right corner, as a share of the HUD size, so it can be smaller than the party's panels.",
+        "The map in the top right corner, on its own. On while Split HUD sizing is on.",
     )
     .flags(&[Flag::Takes("--minimap-scale", "N")])
     .live(),
