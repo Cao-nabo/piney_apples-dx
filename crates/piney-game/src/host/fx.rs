@@ -768,7 +768,14 @@ fn start(fx: &mut Effects, h: &mut BattleHost, members: &[(i32, usize)], s: &Sho
         }
         Show::Exp(g) if g.in_party => {
             if let Some(&(_, m)) = members.iter().find(|m| m.0 == g.id) {
-                fx.fly_font_exp(h, Some(cref(m)), 19, g.exp);
+                if g.bonus {
+                    // The portal-clear bonus (port addition, not in the
+                    // original game): bigger, gold (6), "Bonus +n XP"
+                    // instead of the ordinary "nEXP".
+                    fx.fly_font_exp_bonus(h, Some(cref(m)), 6, g.exp);
+                } else {
+                    fx.fly_font_exp(h, Some(cref(m)), 19, g.exp);
+                }
             }
         }
         // An item's recovery (ccUseItemRequest): effHeal(ch, n).

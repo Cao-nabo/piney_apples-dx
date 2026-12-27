@@ -280,6 +280,8 @@ impl Session {
             rules: _,
             hold_to_attack: _,
             portal_clear_bonus_pct: _,
+            bench_exp_pct: _,
+            widescreen_aspect: _,
             looks: _,
             looks_asked: _,
             sys_frames,

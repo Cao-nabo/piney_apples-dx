@@ -72,6 +72,8 @@ pub struct KiteRun {
     pub enter: bool,
     /// [`Hits::attribute_qualified`] after the frame.
     pub qualified: bool,
+    run_exp: piney_battle::rules::exp::RunExp,
+    cleared_rooms: piney_battle::rules::exp::ClearedRooms,
 }
 
 impl KiteRun {
@@ -122,6 +124,8 @@ impl KiteRun {
             arms: "none",
             enter: false,
             qualified: true,
+            run_exp: Default::default(),
+            cleared_rooms: Default::default(),
         }
     }
 
@@ -179,7 +183,7 @@ impl KiteRun {
             gens: &mut self.gens,
             own: None,
         };
-        self.combat.frame(&mut x, &mut NoFx);
+        self.combat.frame(&mut x, &mut NoFx, &mut self.run_exp, &mut self.cleared_rooms);
         self.qualified = x.hits.attribute_qualified();
         self.enter = self.combat.enter;
         self.arms = self

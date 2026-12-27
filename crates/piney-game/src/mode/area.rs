@@ -1867,6 +1867,14 @@ impl Mode for AreaMode {
         self.world.set_portal_clear_bonus_pct(pct);
     }
 
+    fn set_bench_exp_pct(&mut self, pct: i32) {
+        self.world.set_bench_exp_pct(pct);
+    }
+
+    fn set_widescreen_aspect(&mut self, aspect: Option<f32>) {
+        self.world.set_widescreen_aspect(aspect);
+    }
+
     /// `ccSetupGameCtrl` returned to the mother task: `ccEnableThEvent(4)`
     /// made and its fade in over (INF main 0x00169538-0x0016957c, the
     /// frame of its `ccSndBgmCtrl`).
@@ -2143,6 +2151,7 @@ impl Mode for AreaMode {
         // ccSys.bgColor as the area set it (a town's constructor, a
         // dungeon's fog).
         self.world.set_clear(&mut frame);
+        self.world.set_widescreen_frame_size(&mut frame);
         // `ccSys.bgColor` 0 at the TV; a dungeon's `DUNGEON.fog` 0 with it,
         // so `DUNGEON::Draw` (gcmn 0x005cee68) finds them equal and never
         // puts the fog colour back: black to the end.

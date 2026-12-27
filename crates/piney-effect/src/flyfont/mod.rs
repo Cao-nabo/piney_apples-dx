@@ -554,8 +554,13 @@ mod tests {
         let m = [[ONE, 0, 0, 0], [0, 0, 0, ONE], [0, ONE, 0, 0], [0x44f0_0000, 0x4500_0000, ONE, 0]];
         let view = piney_desktop::event::message::menu_view();
         let mut ff = FlyFonts::default();
-        let s =
-            Strings { miss: b"MISS".to_vec(), ff_miss: vec![], ff_exp: vec![], ff_level_down: vec![], pow10: [0; 9] };
+        let s = Strings {
+            miss: b"MISS".to_vec(),
+            ff_miss: vec![],
+            ff_exp: vec![],
+            ff_level_down: vec![],
+            pow10: [0; 9],
+        };
         ff.entry_num(&s, FlyNum { color: 2, num: 57, pos: [0, ONE, 0, ONE], sx: ONE, sy: ONE, ofs_x: 0 }).unwrap();
         let mut font = Font::fly(Volume::Inf);
         ff.ctrl(false, &mut font, &m, &view);

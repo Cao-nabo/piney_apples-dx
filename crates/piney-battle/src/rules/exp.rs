@@ -62,15 +62,25 @@ impl Party {
     }
 }
 
+/// The percent knobs a kill's XP travels through (port addition, not in
+/// the original game, bundled together so [`exp_for_kill`] and
+/// [`exp_distributor`] stay under clippy's argument count): `room` scales
+/// it before the party splits it ([`ClearedRooms`]); `bench` is then a
+/// member out of the party's share of that (the game's own fixed 60
+/// unless `Key::BenchedExpShare` raises it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpPcts {
+    pub room: i32,
+    pub bench: i32,
+}
+
 /// Experience one kill gives a member: `expCalcTbl[clamp(enemy level -
-/// member level, -10, 10) + 10]`, scaled to `room_scale_pct` percent (100
-/// for none; port addition, not in the original game — see
-/// [`ClearedRooms`]), then 60% for a member out of the party.
-pub fn exp_for_kill(t: &Tables, enemy_level: i16, level: i16, in_party: bool, room_scale_pct: i32) -> i32 {
+/// member level, -10, 10) + 10]`, scaled by [`ExpPcts`].
+pub fn exp_for_kill(t: &Tables, enemy_level: i16, level: i16, in_party: bool, pcts: ExpPcts) -> i32 {
     let d = (i32::from(enemy_level) - i32::from(level)).clamp(-10, 10);
     let e = i32::from(t.exp_calc[(d + 10) as usize]);
-    let e = cdiv(e * room_scale_pct, 100);
-    if in_party { e } else { cdiv(e * 60, 100) }
+    let e = cdiv(e * pcts.room, 100);
+    if in_party { e } else { cdiv(e * pcts.bench, 100) }
 }
 
 /// Rooms already fully cleared once this visit (port addition, not in the
@@ -148,6 +158,10 @@ pub struct ExpGain {
     /// In the party: the game shows the amount over the member
     /// (`ccEntryFlyFontNewExp(19, exp, pos, ch)`).
     pub in_party: bool,
+    /// [`RunExp::bonus`]'s lump sum (port addition, not in the original
+    /// game), not a kill's own share: shown differently (see
+    /// [`bonus_distributor`]'s doc).
+    pub bonus: bool,
 }
 
 /// Every character eligible for a gain (a party member, from its
@@ -163,6 +177,7 @@ fn distribute(
     scene: &mut Scene,
     party: &Party,
     save: &mut SaveData,
+    bonus: bool,
     gain: impl Fn(i16, bool) -> i32,
 ) -> Vec<ExpGain> {
     let mut out = Vec::new();
@@ -180,7 +195,7 @@ fn distribute(
             }
             let g = gain(p.base.level, true);
             p.base.exp = p.base.exp.wrapping_add(g as i16);
-            out.push(ExpGain { id: i, exp: g, in_party: true });
+            out.push(ExpGain { id: i, exp: g, in_party: true, bonus });
         } else {
             let bit = 1u32 << i;
             if save.i32(SAVE_PARTY_MEMBER_FLAG) as u32 & bit == 0 || save.i32(SAVE_PARTY_MEMBER_EXP) as u32 & bit == 0 {
@@ -194,7 +209,7 @@ fn distribute(
             p.base.exp = p.base.exp.wrapping_add(g as i16);
             let at = piney_data::save::by_id::spc_param(i as usize) + 0x10;
             save.set_i16(at, p.base.exp);
-            out.push(ExpGain { id: i, exp: g, in_party: false });
+            out.push(ExpGain { id: i, exp: g, in_party: false, bonus });
         }
     }
     out
@@ -205,9 +220,7 @@ fn distribute(
 /// 0x0051f450; not below 0), then each of the 18
 /// characters (21 from Mutation on) gains [`exp_for_kill`] ([`distribute`]).
 /// The enemy table's own `exp` is never read; levels are checked later
-/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`. `room_scale_pct` is
-/// applied before the party is distributed, so a benched member's 60%
-/// share is 60% of the already-scaled amount.
+/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`. See [`ExpPcts`].
 pub fn exp_distributor(
     t: &Tables,
     scene: &mut Scene,
@@ -215,26 +228,38 @@ pub fn exp_distributor(
     save: &mut SaveData,
     level: i16,
     count: u32,
-    room_scale_pct: i32,
+    pcts: ExpPcts,
 ) -> Vec<ExpGain> {
     let least = if t.volume.first() { 1 } else { 2 };
     let e = save.i16(SAVE_EROSION).wrapping_sub((count % 3 + least) as i16);
     save.set_i16(SAVE_EROSION, if e < 0 { 0 } else { e });
-    distribute(t, scene, party, save, |member_level, in_party| {
-        exp_for_kill(t, level, member_level, in_party, room_scale_pct)
+    distribute(t, scene, party, save, false, |member_level, in_party| {
+        exp_for_kill(t, level, member_level, in_party, pcts)
     })
 }
 
 /// [`RunExp::bonus`] as a lump sum (port addition, not in the original
 /// game), granted the same way a kill's own experience is ([`distribute`]):
-/// the full amount to each party member, 60% to one sharing it from
-/// outside the party. Does not touch the infection, since it is not a
-/// kill. `bonus` 0 or less distributes nothing.
-pub fn bonus_distributor(t: &Tables, scene: &mut Scene, party: &Party, save: &mut SaveData, bonus: i32) -> Vec<ExpGain> {
+/// the full amount to each party member, `bench_pct` to one sharing it
+/// from outside the party (the same share [`exp_for_kill`] gives a kill,
+/// 60 unless `Key::BenchedExpShare` raises it). Does not touch the
+/// infection, since it is not a kill. `bonus` 0 or less distributes
+/// nothing. Each [`ExpGain`] comes back with `bonus: true`, so the caller
+/// can show it differently from an ordinary kill's share (bigger, a
+/// distinct colour, "Bonus +n XP" instead of "nEXP" — see
+/// `piney-effect`'s `fly_font_exp_bonus`).
+pub fn bonus_distributor(
+    t: &Tables,
+    scene: &mut Scene,
+    party: &Party,
+    save: &mut SaveData,
+    bonus: i32,
+    bench_pct: i32,
+) -> Vec<ExpGain> {
     if bonus <= 0 {
         return Vec::new();
     }
-    distribute(t, scene, party, save, |_, in_party| if in_party { bonus } else { cdiv(bonus * 60, 100) })
+    distribute(t, scene, party, save, true, |_, in_party| if in_party { bonus } else { cdiv(bonus * bench_pct, 100) })
 }
 
 /// `ccSaveData::AddLvErosion(n, factor)` (main 0x001787a0): the infection
@@ -417,17 +442,28 @@ mod tests {
     #[test]
     fn exp_table_clamps() {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
-        assert_eq!(exp_for_kill(&t, 50, 1, true, 100), 200);
-        assert_eq!(exp_for_kill(&t, 1, 50, true, 100), 0);
-        assert_eq!(exp_for_kill(&t, 5, 5, true, 100), 100);
-        assert_eq!(exp_for_kill(&t, 5, 5, false, 100), 60);
+        let pcts = ExpPcts { room: 100, bench: 60 };
+        assert_eq!(exp_for_kill(&t, 50, 1, true, pcts), 200);
+        assert_eq!(exp_for_kill(&t, 1, 50, true, pcts), 0);
+        assert_eq!(exp_for_kill(&t, 5, 5, true, pcts), 100);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, pcts), 60);
     }
 
     #[test]
     fn exp_for_kill_applies_room_repeat_scale() {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
         // Same-level kill: base 100. Already-cleared room (50%) -> 50.
-        assert_eq!(exp_for_kill(&t, 5, 5, true, ClearedRooms::REPEAT_PCT), 50);
+        let pcts = ExpPcts { room: ClearedRooms::REPEAT_PCT, bench: 60 };
+        assert_eq!(exp_for_kill(&t, 5, 5, true, pcts), 50);
+    }
+
+    #[test]
+    fn exp_for_kill_raises_a_benched_members_share() {
+        let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
+        // Same-level kill: base 100. The game's own 60% share, then full
+        // parity with the party at 100.
+        assert_eq!(exp_for_kill(&t, 5, 5, false, ExpPcts { room: 100, bench: 60 }), 60);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, ExpPcts { room: 100, bench: 100 }), 100);
     }
 
     #[test]
@@ -447,6 +483,73 @@ mod tests {
         c.mark_cleared(0, 2);
         assert_eq!(c.scale_pct(0, 2), ClearedRooms::REPEAT_PCT); // a repeat: reduced
         assert_eq!(c.scale_pct(0, 3), 100); // a different room: unaffected
+    }
+
+    /// The end-to-end path the live game takes when the "all portals open"
+    /// banner fires: [`RunExp::bonus`] turned into an actual [`ExpGain`]
+    /// landed on a party member's record, through [`bonus_distributor`]
+    /// (and so [`distribute`]) exactly as [`crate::combat::Combat`]'s
+    /// `frame_from_entry` calls it. Neither function had a test before
+    /// this: [`exp_for_kill`]'s own tests never exercised the party/save
+    /// plumbing `distribute` does.
+    #[test]
+    fn bonus_distributor_pays_a_party_member_the_lump_sum() {
+        use crate::chara::Char;
+        use crate::param::{Base, SpcParam};
+        use crate::tables::CharRow;
+
+        let t = Tables { chars: vec![CharRow::default()], ..Tables::default() };
+        let p = SpcParam {
+            base: Base { ty: 1, id: 0, level: 5, exp: 100, ..Base::default() },
+            max_hp: 100,
+            max_sp: 50,
+            ..Default::default()
+        };
+        let mut scene = Scene { chars: vec![Char::pc(p)], ..Scene::default() };
+        let party = Party { members: [Some(0), None, None], ids: [0, -1, -1], num: 1 };
+        let mut save = SaveData::new();
+
+        let mut run = RunExp::default();
+        run.add(100);
+        run.add(150);
+        let bonus = run.bonus(20); // 20% of 250
+        assert_eq!(bonus, 50);
+        let gains = bonus_distributor(&t, &mut scene, &party, &mut save, bonus, 60);
+
+        assert_eq!(gains, vec![ExpGain { id: 0, exp: 50, in_party: true, bonus: true }]);
+        assert_eq!(scene.chars[0].spc().unwrap().base.exp, 150, "100 already held, +50 the bonus");
+    }
+
+    /// `bonus` 0 (the setting off) distributes nothing at all, not even a
+    /// zero-sized [`ExpGain`].
+    #[test]
+    fn bonus_distributor_pays_nothing_when_off() {
+        let t = Tables { chars: vec![crate::tables::CharRow::default()], ..Tables::default() };
+        let mut scene = Scene::default();
+        let party = Party::default();
+        let mut save = SaveData::new();
+        assert_eq!(bonus_distributor(&t, &mut scene, &party, &mut save, 0, 60), Vec::new());
+    }
+
+    /// `Key::BenchedExpShare` raised to 100 gives a benched member the
+    /// bonus's full amount, not the game's own 60%.
+    #[test]
+    fn bonus_distributor_honours_a_raised_benched_share() {
+        let t = Tables { chars: vec![crate::tables::CharRow::default()], ..Tables::default() };
+        let mut scene = Scene::default();
+        let party = Party::default();
+        let mut save = SaveData::new();
+        save.set_i32(SAVE_PARTY_MEMBER_FLAG, 1);
+        save.set_i32(SAVE_PARTY_MEMBER_EXP, 1);
+
+        let gains = bonus_distributor(&t, &mut scene, &party, &mut save, 50, 60);
+        assert_eq!(gains, vec![ExpGain { id: 0, exp: 30, in_party: false, bonus: true }]); // 60% of 50
+
+        let mut save = SaveData::new();
+        save.set_i32(SAVE_PARTY_MEMBER_FLAG, 1);
+        save.set_i32(SAVE_PARTY_MEMBER_EXP, 1);
+        let gains = bonus_distributor(&t, &mut scene, &party, &mut save, 50, 100);
+        assert_eq!(gains, vec![ExpGain { id: 0, exp: 50, in_party: false, bonus: true }]); // full parity
     }
 
     #[test]

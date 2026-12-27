@@ -315,6 +315,10 @@ impl App {
                 let pct = (self.run.get(Key::PortalClearBonus).as_float() * 100.0).round() as i32;
                 self.mode.set_portal_clear_bonus_pct(pct);
             }
+            Key::BenchedExpShare => {
+                let pct = (self.run.get(Key::BenchedExpShare).as_float() * 100.0).round() as i32;
+                self.mode.set_bench_exp_pct(pct);
+            }
             Key::FastForwardMode | Key::FastForwardSpeed | Key::FastForwardKey | Key::FastForwardButton => {
                 self.fast.set_config(fast::Config::of(&self.run));
             }
@@ -883,6 +887,16 @@ impl App {
                     )
                 });
             }
+            // Not the game's: `Key::Widescreen`'s window shape, read fresh
+            // every logic step since the window can resize independently
+            // of the setting changing.
+            let widescreen_aspect = self
+                .run
+                .get(Key::Widescreen)
+                .as_bool()
+                .then(|| self.win.as_ref().map(|w| w.config.width as f32 / w.config.height as f32))
+                .flatten();
+            self.mode.set_widescreen_aspect(widescreen_aspect);
             let frame = self.mode.step(&self.pad);
             if let Some(renderer) = &mut self.renderer {
                 renderer.set_looks(self.mode.looks());
@@ -917,6 +931,9 @@ impl App {
             }
             let picture = self.undrawn.latest().cloned();
             self.keep_rewind_state(picture.as_ref());
+        }
+        if steps > 1 {
+            tracing::warn!("CHUG DEBUG: catch-up ran {steps} logic steps in one tick (elapsed {:.1}ms)", elapsed.as_secs_f64() * 1000.0);
         }
         self.draw();
         // The sound kept in step with the frames run.
@@ -1189,9 +1206,17 @@ impl ApplicationHandler for App {
             }),
             WindowEvent::RedrawRequested => {
                 self.renew_lost_device();
+                let t0 = Instant::now();
                 self.tick();
+                let t1 = Instant::now();
                 self.hold_pointer();
                 self.present();
+                let t2 = Instant::now();
+                let (tick_ms, present_ms, total_ms) =
+                    ((t1 - t0).as_secs_f64() * 1000.0, (t2 - t1).as_secs_f64() * 1000.0, (t2 - t0).as_secs_f64() * 1000.0);
+                if total_ms > 20.0 {
+                    tracing::warn!("CHUG DEBUG: frame took {total_ms:.1}ms (tick {tick_ms:.1}ms, present {present_ms:.1}ms)");
+                }
                 self.presented = Instant::now();
                 if self.exit {
                     event_loop.exit();
@@ -2430,6 +2455,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     app.mode.set_hud(app.screen.hud());
     app.mode.set_hold_to_attack(app.run.get(Key::HoldToAttack).as_bool());
     app.mode.set_portal_clear_bonus_pct((app.run.get(Key::PortalClearBonus).as_float() * 100.0).round() as i32);
+    app.mode.set_bench_exp_pct((app.run.get(Key::BenchedExpShare).as_float() * 100.0).round() as i32);
     app.apply_rules();
     app.listen();
     // The console's lines typed, kept between runs in the build's folder.

@@ -73,6 +73,19 @@ pub struct Carry {
     /// hooks as it is left ([`crate::rules`]).
     #[serde(default)]
     pub rule_room: Option<crate::rules::Room>,
+    /// Not the game's (port addition): every kill's XP this visit, see
+    /// [`piney_battle::rules::exp::RunExp`]. Lives here rather than on
+    /// [`crate::combat::Combat`] because `Combat` is rebuilt on every room
+    /// or floor change within a visit, not only on leaving the area —
+    /// this must survive that and reset only when the area itself is
+    /// freshly built (`World::enter`'s `None` branches).
+    #[serde(default)]
+    pub run_exp: piney_battle::rules::exp::RunExp,
+    /// Not the game's (port addition): the anti-grind-loop state, see
+    /// [`piney_battle::rules::exp::ClearedRooms`]. Same lifetime reasoning
+    /// as [`Self::run_exp`].
+    #[serde(default)]
+    pub cleared_rooms: piney_battle::rules::exp::ClearedRooms,
 }
 
 /// `g_entryList`: what `ccThEntryCtrlDelete` (gcmn 0x00431d10) left of the
@@ -240,6 +253,8 @@ impl Carry {
             camera: CameraStatics::default(),
             entry_list: EntryList::default(),
             rule_room: None,
+            run_exp: Default::default(),
+            cleared_rooms: Default::default(),
         }
     }
 

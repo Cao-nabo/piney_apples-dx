@@ -3,7 +3,11 @@
 struct Screen {
     size: vec2<f32>,
     scale: f32,
-    pad: f32,
+    // Not the GS's (port addition): half of `size.x`'s extra over the
+    // game's own 512, when `Key::Widescreen` widens the frame — see
+    // `piney_render_classic::convert::Screen::margin_x`'s doc comment. 0
+    // when widescreen is off.
+    margin_x: f32,
 };
 @group(1) @binding(0) var<uniform> screen: Screen;
 
@@ -15,6 +19,6 @@ const Z_UNIT: f32 = 1.0 / 4294967296.0;
 // is inside, the GPU one whose centre is.
 fn clip_xy(q: vec2<f32>, w: f32) -> vec2<f32> {
     let half = screen.size / 2.0;
-    let p = (q + vec2<f32>(0.5 / screen.scale) * w) / half;
+    let p = (q + vec2<f32>(screen.margin_x + 0.5 / screen.scale, 0.0) * w) / half;
     return vec2<f32>(p.x - w, w - p.y);
 }

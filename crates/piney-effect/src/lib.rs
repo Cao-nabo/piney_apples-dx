@@ -1232,6 +1232,20 @@ impl Effects {
         self.dam.entry_exp(&self.strings, kind, value, ch, &mut self.font);
     }
 
+    /// The portal-clear bonus's own number (port addition, not in the
+    /// original game): [`Self::fly_font_exp`], bigger and "Bonus +n XP"
+    /// instead of "nEXP" — see [`damupr::DamUprStr::entry_exp_bonus`].
+    pub fn fly_font_exp_bonus(&mut self, host: &dyn Host, ch: Option<CharRef>, kind: i32, value: i32) {
+        if self.assets.volume.first() {
+            if let Some(fly) = lone(host, ch, kind, value, Rise { ofs_x: -20, sx: BONUS_SCALE, sy: BONUS_SCALE }) {
+                self.fly.entry_num(&self.strings, fly);
+                self.fly.entry_text(&self.strings.ff_exp, FlyNum { ofs_x: EXP.ofs_x, ..fly });
+            }
+            return;
+        }
+        self.dam.entry_exp_bonus(&self.strings, kind, value, ch, &mut self.font);
+    }
+
     /// `ccEntryFlyFontNewLevelDown(kind, pos, ch)` (gcmn 0x0051af20).
     pub fn fly_font_level_down(&mut self, host: &dyn Host, ch: Option<CharRef>, kind: i32) {
         if self.assets.volume.first() {
@@ -1287,6 +1301,10 @@ struct Rise {
 /// Vol. 1 of Japan's for a blow (1.4 by 1.5), and for "EXP".
 const BLOW: Rise = Rise { sx: 0x3fb3_3333, sy: 0x3fc0_0000, ofs_x: -20 };
 const EXP: Rise = Rise { sx: 0x3f99_999a, sy: 0x3fb3_3333, ofs_x: 30 };
+/// The portal-clear bonus's size on Vol. 1 of Japan (port addition, not
+/// in the original game): bigger than [`EXP`], same 1.5 as
+/// `damupr::SCALE_BONUS`.
+const BONUS_SCALE: F = 0x3fc0_0000;
 
 /// A number over where `ch` stands now, as Vol. 1 of Japan starts each:
 /// alone, never stacked on the last nor following him.

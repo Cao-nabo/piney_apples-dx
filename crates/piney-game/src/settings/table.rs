@@ -49,6 +49,7 @@ pub enum Key {
     Fullscreen,
     Renderer,
     RenderScale,
+    Widescreen,
     HudScale,
     MinimapScale,
     Vsync,
@@ -97,6 +98,7 @@ pub enum Key {
     TownMap,
     DiscSpeed,
     PortalClearBonus,
+    BenchedExpShare,
     KeyUp,
     KeyDown,
     KeyLeft,
@@ -444,7 +446,7 @@ const fn pad_button(
 }
 
 /// Every setting, grouped by section.
-pub const TABLE: [Setting; 77] = [
+pub const TABLE: [Setting; 79] = [
     Setting::new(
         Key::Fullscreen,
         "fullscreen",
@@ -480,6 +482,19 @@ pub const TABLE: [Setting; 77] = [
     )
     .flags(&[Flag::Takes("--render-scale", "N")])
     .live(),
+    // Not the game's: the camera and render target follow the window's
+    // own shape instead of the PS2's fixed 4:3 (piney_world::camera::
+    // widescreen_view_screen). The HUD and menus stay where they are,
+    // centred over the wider view.
+    Setting::new(
+        Key::Widescreen,
+        "widescreen",
+        Section::Display,
+        Switch,
+        OFF,
+        "Widescreen",
+        "The 3D view fills the window's own shape instead of a boxed 4:3 — the HUD and menus stay centred as they are.",
+    ),
     Setting::new(
         Key::HudScale,
         "hud_scale",
@@ -959,6 +974,21 @@ pub const TABLE: [Setting; 77] = [
         "Portal-clear XP bonus",
         "Open every portal in a dungeon before leaving it, and get this percent of the XP you earned there \
          again, all at once. 0 turns it off.",
+    ),
+    // Not the game's: the game's own fixed 60% share a member out of the
+    // party gets of a kill's (or the portal-clear bonus's) XP
+    // (piney_battle::rules::exp::exp_for_kill), raised up to full parity
+    // with the party for a player who doesn't want benching a member to
+    // slow them down at all.
+    Setting::new(
+        Key::BenchedExpShare,
+        "benched_exp_share_pct",
+        Section::Gameplay,
+        Float { min: 0.6, max: 1.0, step: 0.05, show: Show::Percent },
+        Value::Float(0.6),
+        "Benched member's XP share",
+        "How much of a kill's experience a party member sitting out still earns. 60% is the game's own \
+         pace; 100% keeps everyone levelled evenly.",
     ),
     key(Key::KeyUp, "key_up", "D-pad up", "Also moves the cursor in menus."),
     key(Key::KeyDown, "key_down", "D-pad down", "Also moves the cursor in menus."),

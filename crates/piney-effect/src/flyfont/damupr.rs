@@ -19,6 +19,13 @@ const ADD_LY: i16 = 288;
 /// `ccEntryFlyFontNew`'s scales: 1.6 from 1000, 1.3 from 100.
 const SCALE_1000: F = 0x3fcc_cccd;
 const SCALE_100: F = 0x3fa6_6666;
+/// The portal-clear bonus's size (port addition, not in the original
+/// game): always bigger than a kill's own share, not only above 100.
+const SCALE_BONUS: F = 0x3fc0_0000;
+/// The portal-clear bonus's life (port addition, not in the original
+/// game): about 5 seconds at the field game's 30 frames a second, so it
+/// is readable rather than gone in [`Look::big`]'s usual 24-frame blink.
+const LIFE_BONUS: i32 = 150;
 /// 0.9 of the height, where a non-member's numbers start.
 const LIFT: F = 0x3f66_6666;
 /// `ccCalcTagPosChar`'s offset: 160 over the feet.
@@ -72,26 +79,33 @@ fn prev(i: usize) -> usize {
     if i == 0 { LINES - 1 } else { i - 1 }
 }
 
-/// How a rising line is written: its colour, font type and size.
+/// How a rising line is written: its colour, font type, size and
+/// lifetime.
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
     pub color: i32,
     pub ftype: i32,
     pub sx: F,
     pub sy: F,
+    /// `alphaCnt`'s start (port addition, not in the original game, which
+    /// fixes this at 24 — about 0.8s at the field game's 30 frames a
+    /// second, [`piney_world`]'s own doc comment): how long the line
+    /// stays before [`Uproll::ctrl`]'s fade begins.
+    pub life: i32,
 }
 
 impl Look {
-    /// In the battle's big digits (font type 3), at size `k`.
+    /// In the battle's big digits (font type 3), at size `k`, the game's
+    /// own 24-frame life.
     fn big(color: i32, k: F) -> Look {
-        Look { color, ftype: 3, sx: k, sy: k }
+        Look { color, ftype: 3, sx: k, sy: k, life: 24 }
     }
 }
 
 impl Uproll {
     /// `ccUprollStr::AddStr(str, col, ftype, sx, sy)` (gcmn 0x0051b140);
     /// `font` is the global `font` (its type changes).
-    pub fn add_str(&mut self, s: &[u8], Look { color, ftype, sx, sy }: Look, font: &mut Font) {
+    pub fn add_str(&mut self, s: &[u8], Look { color, ftype, sx, sy, life }: Look, font: &mut Font) {
         let old = self.line_top as usize % LINES;
         self.line_top = if self.line_top < 15 { self.line_top + 1 } else { 0 };
         self.line_num = if self.line_num < 16 { self.line_num + 1 } else { 16 };
@@ -103,7 +117,7 @@ impl Uproll {
         let h = ee::to_int(ee::mul(sy, ee::from_int(font.sv << 4)));
         let l = &mut self.lines[top];
         l.text = text;
-        l.alpha_cnt = 24;
+        l.alpha_cnt = life;
         l.alpha = 128;
         l.color = color;
         l.ftype = ftype as i16;
@@ -315,6 +329,19 @@ impl DamUprStr {
         let mut text = flyfont::int2str_ff(&s.pow10, value, 5);
         text.extend_from_slice(&s.ff_exp);
         self.add_str(&text, Look::big(kind, ONE), ch, font)
+    }
+
+    /// The portal-clear bonus's own number (port addition, not in the
+    /// original game): [`Self::entry_exp`]'s same "nEXP" (the big-digit
+    /// font's full character set — a space, the digits, `MISEXPLVDOWN`
+    /// and a minus, `docs/engine/effects.md`'s "The battle's calls" table
+    /// — has no "B", "U" or lower case to spell "Bonus" with), but
+    /// bigger ([`SCALE_BONUS`]) and held on screen longer ([`LIFE_BONUS`])
+    /// so it reads as a one-time reward rather than another kill's share.
+    pub fn entry_exp_bonus(&mut self, s: &Strings, kind: i32, value: i32, ch: Option<CharRef>, font: &mut Font) -> usize {
+        let mut text = flyfont::int2str_ff(&s.pow10, value, 5);
+        text.extend_from_slice(&s.ff_exp);
+        self.add_str(&text, Look { life: LIFE_BONUS, ..Look::big(kind, SCALE_BONUS) }, ch, font)
     }
 
     /// `ccEntryFlyFontNewLevelDown(kind, pos, ch)` (gcmn 0x0051af20).

@@ -335,6 +335,15 @@ pub trait Mode {
     /// game every frame (`piney_world::combat::Combat::portal_clear_bonus_pct`).
     fn set_portal_clear_bonus_pct(&mut self, _pct: i32) {}
 
+    /// Not the game's: `Key::BenchedExpShare`'s percent, handed to the
+    /// game every frame (`piney_world::combat::Combat::bench_exp_pct`).
+    fn set_bench_exp_pct(&mut self, _pct: i32) {}
+
+    /// Not the game's: `Key::Widescreen`'s window shape (width / height),
+    /// `None` when it is off, handed to the game every frame
+    /// (`piney_world::camera::Camera::widescreen_aspect`).
+    fn set_widescreen_aspect(&mut self, _aspect: Option<f32>) {}
+
     /// Not the game's: how the rules want its frames drawn (the `Draw`
     /// hook), for the GS ([`piney_render::Renderer::set_looks`]).
     fn looks(&self) -> piney_render::Looks {

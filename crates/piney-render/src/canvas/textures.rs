@@ -158,9 +158,11 @@ impl Textures {
             return None;
         }
         let TexKey::Ccs { file, texture, clut } = key else { return None };
+        let t0 = std::time::Instant::now();
         // DX addition, not upstream: an upscaled replacement from a
         // texpack, if one is configured and has this texture.
         let upscaled = crate::texpack::load(file, *texture, *clut);
+        let t1 = std::time::Instant::now();
         // A texel-addressed draw needs the disc's own size kept apart from
         // whichever image ends up bound, only when they would otherwise
         // differ (a texpack replacement is in play) — the common case,
@@ -173,7 +175,20 @@ impl Textures {
             self.missing.insert(key.clone());
             return None;
         };
+        let t2 = std::time::Instant::now();
         let mut t = filled(gpu, &self.layout, &self.samplers, (img.width, img.height), &img.rgba);
+        let t3 = std::time::Instant::now();
+        let total = (t3 - t0).as_secs_f64() * 1000.0;
+        if total > 1.0 {
+            tracing::warn!(
+                "CHUG DEBUG: texture miss {file} {texture}/{clut} ({}x{}) took {total:.2}ms (load {:.2}ms, decode {:.2}ms, gpu upload {:.2}ms)",
+                img.width,
+                img.height,
+                (t1 - t0).as_secs_f64() * 1000.0,
+                (t2 - t1).as_secs_f64() * 1000.0,
+                (t3 - t2).as_secs_f64() * 1000.0,
+            );
+        }
         let size = t.size();
         t.stock_size = stock_size.unwrap_or(size);
         let reported = if texel_addressed { t.stock_size } else { size };

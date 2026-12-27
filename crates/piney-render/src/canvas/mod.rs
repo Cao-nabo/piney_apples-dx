@@ -15,7 +15,7 @@ use piney_data::archive::Archive;
 pub use resolve::{Call, Draw, Shape, Step, Written};
 pub use textures::{TexKey, Textures, sampler_index};
 
-use crate::{Assets, Frame, Gpu, GpuHeap, Looks, Memory, Picture};
+use crate::{Assets, Frame, Gpu, GpuHeap, Looks, Memory, Picture, Scissor, SCREEN_WIDTH};
 use pixel::{DEPTH_FORMAT, TARGET_FORMAT};
 use resolve::{FrameCopy, Resolver};
 
@@ -222,9 +222,22 @@ impl Canvas {
     fn set(&self, pass: &mut wgpu::RenderPass<'_>, call: &Call) -> bool {
         // SCISSOR_1, inclusive, within the frame buffer.
         let (k, s) = (self.scale, call.scissor);
-        let at = |v: u32, max: u32| (v * k).min(max);
-        let (x0, y0) = (at(s.x0.into(), self.target.width), at(s.y0.into(), self.target.height));
-        let (x1, y1) = (at(u32::from(s.x1) + 1, self.target.width), at(u32::from(s.y1) + 1, self.target.height));
+        let aty = |v: u32, max: u32| (v * k).min(max);
+        let (y0, y1) = (aty(s.y0.into(), self.target.height), aty(u32::from(s.y1) + 1, self.target.height));
+        // Not the GS's (port addition): `Scissor::FULL` — the common case,
+        // the whole screen — covers the whole render target, even where
+        // `Key::Widescreen` has widened it past the game's own 512. Any
+        // other (narrower) scissor keeps its width, shifted right by the
+        // same margin the wider frame's clip space centres everything by
+        // (`piney_render_classic::convert::Screen::margin_x` and its
+        // modern-renderer equivalent), so it stays over the same content.
+        let (x0, x1) = if s == Scissor::FULL {
+            (0, self.target.width)
+        } else {
+            let margin = (self.target.width / k).saturating_sub(u32::from(SCREEN_WIDTH)) / 2;
+            let atx = |v: u32| ((v + margin) * k).min(self.target.width);
+            (atx(s.x0.into()), atx(u32::from(s.x1) + 1))
+        };
         if x1 <= x0 || y1 <= y0 {
             return false;
         }

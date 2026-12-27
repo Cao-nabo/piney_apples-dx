@@ -519,6 +519,11 @@ impl World {
                         crate::area::map::Area::Field(field)
                     }
                     None => {
+                        // A freshly generated field: not a continuation of
+                        // whatever was last cleared (port addition, see
+                        // `Carry::run_exp`/`Carry::cleared_rooms`).
+                        carry.run_exp = piney_battle::rules::exp::RunExp::default();
+                        carry.cleared_rooms = piney_battle::rules::exp::ClearedRooms::default();
                         let mut params = world_man.field_params();
                         params.event = scene.field.max(0);
                         let field = FieldArea::with_world(
@@ -551,14 +556,21 @@ impl World {
                         d.reenter(&scene)?;
                         d
                     }
-                    None => Box::new(DungeonArea::new_banned(
-                        &archive,
-                        volume,
-                        &world_man,
-                        &scene,
-                        crate::dungeon::bans_of(&carry.state.save),
-                        &mut carry.state.main.field_rand,
-                    )?),
+                    None => {
+                        // A freshly generated dungeon: not a continuation
+                        // of whatever was last cleared (port addition, see
+                        // `Carry::run_exp`/`Carry::cleared_rooms`).
+                        carry.run_exp = piney_battle::rules::exp::RunExp::default();
+                        carry.cleared_rooms = piney_battle::rules::exp::ClearedRooms::default();
+                        Box::new(DungeonArea::new_banned(
+                            &archive,
+                            volume,
+                            &world_man,
+                            &scene,
+                            crate::dungeon::bans_of(&carry.state.save),
+                            &mut carry.state.main.field_rand,
+                        )?)
+                    }
                 };
                 // Then for either (0x001b5d00): back up from a field type 4
                 // area's second dungeon, the lake made anew as Quit freed it
@@ -1050,6 +1062,18 @@ impl World {
     /// handed down every frame.
     pub fn set_portal_clear_bonus_pct(&mut self, pct: i32) {
         self.combat.portal_clear_bonus_pct = pct;
+    }
+
+    /// DX addition, not upstream: `Key::BenchedExpShare`'s percent,
+    /// handed down every frame.
+    pub fn set_bench_exp_pct(&mut self, pct: i32) {
+        self.combat.bench_exp_pct = pct;
+    }
+
+    /// DX addition, not upstream: `Key::Widescreen`'s window shape, handed
+    /// down every frame.
+    pub fn set_widescreen_aspect(&mut self, aspect: Option<f32>) {
+        self.camera.set_widescreen_aspect(aspect);
     }
 
     pub fn count(&self) -> u32 {
@@ -1556,7 +1580,21 @@ impl World {
         self.step_into(pad, &mut ctx);
         let mut frame = ctx.finish();
         self.set_clear(&mut frame);
+        self.set_widescreen_frame_size(&mut frame);
         frame
+    }
+
+    /// Not the game's: `Key::Widescreen`'s window shape widens the frame
+    /// buffer itself (height held at the game's own 448, so the vertical
+    /// field of view is exactly unchanged — see
+    /// [`crate::camera::widescreen_view_screen`]); off, `frame.width` is
+    /// left at [`Ctx::finish`]'s own 512. [`World::step`] calls this
+    /// itself; a caller building its own frame around [`World::step_into`]
+    /// (`piney_game::mode::area::AreaMode::step`) must call it too.
+    pub fn set_widescreen_frame_size(&self, frame: &mut Frame) {
+        if let Some(aspect) = self.camera.widescreen_aspect {
+            frame.width = (f32::from(piney_render::SCREEN_HEIGHT) * aspect).round() as u16;
+        }
     }
 
     /// `ccSys.bgColor` (+0x18) as the area leaves it: a dungeon's fog
@@ -2915,7 +2953,7 @@ impl World {
             );
             x.spcs = Some(&mut self.carry.gcmn.spcs);
             x.own = Some(&*cast);
-            self.combat.frame_from_entry(&mut x, self.fx.tasks(), done);
+            self.combat.frame_from_entry(&mut x, self.fx.tasks(), done, &mut self.carry.run_exp, &mut self.carry.cleared_rooms);
         }
         // Kite's effTransfers, asked of the game too.
         let transfers = self.combat.shows[first..]

@@ -507,22 +507,21 @@ pub struct Combat {
     /// `ccGame`'s battle state (+0x58 `inBattle`, +0x5c `inBattleCnt`,
     /// +0x60 `inBattleDist`), which `ccThGameCtrl` keeps.
     pub battle: crate::event::talk::InBattle,
-    /// Every kill's XP this visit (port addition, not in the original
-    /// game): see [`piney_battle::rules::exp::RunExp`]. Reset when the
-    /// area (and so this `Combat`) is rebuilt.
-    pub run_exp: piney_battle::rules::exp::RunExp,
     /// `Key::PortalClearBonus`'s percent (port addition, not in the
-    /// original game), handed down every frame — see [`Self::run_exp`]; 0
-    /// (the default, and what turning the setting off gives) distributes
-    /// no bonus at all.
+    /// original game), handed down every frame. 0 (the default, and what
+    /// turning the setting off gives) distributes no bonus at all. The
+    /// run's accrued XP and the anti-grind-loop state this feeds
+    /// ([`piney_battle::rules::exp::RunExp`],
+    /// [`piney_battle::rules::exp::ClearedRooms`]) live on
+    /// [`crate::carry::Carry`] instead of here, since `Combat` is rebuilt
+    /// on every room or floor change within a visit, not only on leaving
+    /// the area.
     pub portal_clear_bonus_pct: i32,
-    /// The anti-grind-loop state (port addition, not in the original
-    /// game): see [`piney_battle::rules::exp::ClearedRooms`]. Reset when
-    /// the area (and so this `Combat`) is rebuilt — a session-scoped
-    /// guard against re-looping a room within one visit, deliberately not
-    /// persisted across visits/saves (a lighter-weight choice than a
-    /// fully save-persistent version).
-    pub cleared_rooms: piney_battle::rules::exp::ClearedRooms,
+    /// `Key::BenchedExpShare`'s percent (port addition, not in the
+    /// original game), handed down every frame: the share of a kill's (or
+    /// the portal-clear bonus's) XP a member out of the party gets. 60,
+    /// the game's own fixed share, unless raised.
+    pub bench_exp_pct: i32,
     /// `recoveryReq`: the element heals `ccThGameCtrl` hands out.
     pub recovery: crate::event::talk::RecoveryReqs<usize>,
     /// `WORLD_MAN::Enter` asked by Kite's frame.
@@ -798,9 +797,8 @@ impl Combat {
             member_items: Vec::new(),
             parody: false,
             battle: crate::event::talk::InBattle::default(),
-            run_exp: piney_battle::rules::exp::RunExp::default(),
             portal_clear_bonus_pct: 0,
-            cleared_rooms: piney_battle::rules::exp::ClearedRooms::default(),
+            bench_exp_pct: 60,
             recovery: crate::event::talk::RecoveryReqs::default(),
             enter: false,
             started: false,
@@ -1675,9 +1673,15 @@ impl Combat {
 
     /// One frame of the battle's tasks (see the module's table), after the
     /// camera's.
-    pub fn frame(&mut self, x: &mut Tasks, fx: &mut dyn FxTasks) {
+    pub fn frame(
+        &mut self,
+        x: &mut Tasks,
+        fx: &mut dyn FxTasks,
+        run_exp: &mut piney_battle::rules::exp::RunExp,
+        cleared_rooms: &mut piney_battle::rules::exp::ClearedRooms,
+    ) {
         if let Some(e) = self.frame_to_entry(x) {
-            self.frame_from_entry(x, fx, e);
+            self.frame_from_entry(x, fx, e, run_exp, cleared_rooms);
             self.particle_task(x, fx);
         }
     }
@@ -2273,7 +2277,14 @@ impl Combat {
 
     /// The battle's tasks after `ccThEntryCtrl` (64): `STFROLL_VOL4` and the
     /// boss (66), `ccThEffect` (80), `ccThSkill` (82), `ccThParticle` (98).
-    pub fn frame_from_entry(&mut self, x: &mut Tasks, fx: &mut dyn FxTasks, e: EntryDone) {
+    pub fn frame_from_entry(
+        &mut self,
+        x: &mut Tasks,
+        fx: &mut dyn FxTasks,
+        e: EntryDone,
+        run_exp: &mut piney_battle::rules::exp::RunExp,
+        cleared_rooms: &mut piney_battle::rules::exp::ClearedRooms,
+    ) {
         let EntryDone { kite_i, first_show, party, annihilated, checks, ents, exps } = e;
         let d = self.data.clone();
         let t = &d.t;
@@ -2335,22 +2346,25 @@ impl Combat {
         }
         let (floor, block) = (self.ctrl.floor, self.ctrl.block);
         for level in exps {
-            let room_scale_pct = self.cleared_rooms.scale_pct(floor, block);
-            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, room_scale_pct) {
-                self.run_exp.add(g.exp);
+            let pcts = exp::ExpPcts { room: cleared_rooms.scale_pct(floor, block), bench: self.bench_exp_pct };
+            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, pcts) {
+                run_exp.add(g.exp);
                 self.shows.push(Show::Exp(g));
             }
             if crate::world::room_clear(&self.ctrl, &self.foes, floor, block) {
-                self.cleared_rooms.mark_cleared(floor, block);
+                cleared_rooms.mark_cleared(floor, block);
             }
         }
         // DX addition, not upstream: every portal in the dungeon opened
         // (`Out::AreaCleared`, pushed into `self.shows` by `frame_to_entry`
         // earlier this same frame) turns `portal_clear_bonus_pct` percent
         // of the visit's kills so far into a one-time lump sum.
-        if self.shows.iter().any(|s| matches!(s, Show::Entry(piney_battle::enemy::entry::Out::AreaCleared))) {
-            let bonus = self.run_exp.bonus(self.portal_clear_bonus_pct);
-            for g in exp::bonus_distributor(t, &mut self.scene, &party, x.save, bonus) {
+        let area_cleared = self.shows.iter().any(|s| matches!(s, Show::Entry(piney_battle::enemy::entry::Out::AreaCleared)));
+        if area_cleared {
+            let bonus = run_exp.bonus(self.portal_clear_bonus_pct);
+            *run_exp = piney_battle::rules::exp::RunExp::default();
+            let gains = exp::bonus_distributor(t, &mut self.scene, &party, x.save, bonus, self.bench_exp_pct);
+            for g in gains {
                 self.shows.push(Show::Exp(g));
             }
         }

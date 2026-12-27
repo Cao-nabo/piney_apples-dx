@@ -216,12 +216,25 @@ impl Presenter {
                 wgpu::BindGroupEntry { binding: 2, resource: self.shift.as_entire_binding() },
             ],
         });
+        // Not the GS's (port addition): `Key::Widescreen` widens the
+        // picture itself to the window's own shape instead of the game's
+        // fixed 512 x 448 (8:7) — the CRTC shift (next) and the stretch to
+        // [`DISPLAY_ASPECT`] (below) both key off the picture's own
+        // dimensions rather than those hardcoded constants, so either
+        // reflects whichever shape the picture actually is. Told apart
+        // from the legacy buffer by its aspect, not a flag `present` would
+        // otherwise need threaded in.
+        let (tw, th) = renderer.target_size();
+        let (tw_f, th_f) = (tw.max(1) as f32, th.max(1) as f32);
+        let native_aspect = tw_f / th_f;
+        let widescreen = (native_aspect - 512.0 / 448.0).abs() >= 0.01;
         let merge = if crtc.deflicker && !picture.field_mode { MERGE_ALP } else { 0.0 };
-        let frac = [crtc.offset[0] / 512.0, crtc.offset[1] / 448.0, merge, 1.0 / 448.0];
+        let frac = [crtc.offset[0] / tw_f, crtc.offset[1] / 448.0, merge, 1.0 / 448.0];
         let bytes: Vec<u8> = frac.iter().flat_map(|v: &f32| v.to_le_bytes()).collect();
         gpu.queue.write_buffer(&self.shift, 0, &bytes);
         let (w, h) = (width.max(1) as f32, height.max(1) as f32);
-        let (vw, vh) = if w / h > DISPLAY_ASPECT { (h * DISPLAY_ASPECT, h) } else { (w, w / DISPLAY_ASPECT) };
+        let display_aspect = if widescreen { native_aspect } else { DISPLAY_ASPECT };
+        let (vw, vh) = if w / h > display_aspect { (h * display_aspect, h) } else { (w, w / display_aspect) };
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
