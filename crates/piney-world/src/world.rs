@@ -1312,6 +1312,13 @@ impl World {
         self.camera.invert_pitch = invert;
     }
 
+    /// Not the game's: `Key::InvertEyeViewY` inverts the eye view (L2)
+    /// alone, apart from [`World::set_invert_camera_y`]'s third person —
+    /// a player can want one inverted and not the other.
+    pub fn set_invert_eye_view_y(&mut self, invert: bool) {
+        self.camera.invert_pitch_eye = invert;
+    }
+
     /// `WORLD_MAN::RoomSelect(floor, block)` (main 0x0019dca0; the events' `room`
     /// and `room_point`): in a dungeon the room built afresh and
     /// `WORLD_MAN.position` set in it ([`DungeonArea::room_select`]), then

@@ -282,6 +282,7 @@ impl Session {
             portal_clear_bonus_pct: _,
             bench_exp_pct: _,
             invert_camera_y: _,
+            invert_eye_view_y: _,
             looks: _,
             looks_asked: _,
             sys_frames,

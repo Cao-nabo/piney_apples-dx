@@ -314,6 +314,7 @@ impl App {
             }
             Key::HoldToAttack => self.mode.set_hold_to_attack(self.run.get(Key::HoldToAttack).as_bool()),
             Key::InvertCameraY => self.mode.set_invert_camera_y(self.run.get(Key::InvertCameraY).as_bool()),
+            Key::InvertEyeViewY => self.mode.set_invert_eye_view_y(self.run.get(Key::InvertEyeViewY).as_bool()),
             Key::PortalClearBonus => {
                 let pct = (self.run.get(Key::PortalClearBonus).as_float() * 100.0).round() as i32;
                 self.mode.set_portal_clear_bonus_pct(pct);
@@ -2454,6 +2455,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     app.mode.set_portal_clear_bonus_pct((app.run.get(Key::PortalClearBonus).as_float() * 100.0).round() as i32);
     app.mode.set_bench_exp_pct((app.run.get(Key::BenchedExpShare).as_float() * 100.0).round() as i32);
     app.mode.set_invert_camera_y(app.run.get(Key::InvertCameraY).as_bool());
+    app.mode.set_invert_eye_view_y(app.run.get(Key::InvertEyeViewY).as_bool());
     app.apply_rules();
     app.listen();
     // The console's lines typed, kept between runs in the build's folder.

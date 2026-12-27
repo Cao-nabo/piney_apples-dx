@@ -343,6 +343,10 @@ pub trait Mode {
     /// every frame (`piney_world::camera::Camera::invert_pitch`).
     fn set_invert_camera_y(&mut self, _on: bool) {}
 
+    /// Not the game's: `Key::InvertEyeViewY`'s switch, handed to the game
+    /// every frame (`piney_world::camera::Camera::invert_pitch_eye`).
+    fn set_invert_eye_view_y(&mut self, _on: bool) {}
+
     /// Not the game's: how the rules want its frames drawn (the `Draw`
     /// hook), for the GS ([`piney_render::Renderer::set_looks`]).
     fn looks(&self) -> piney_render::Looks {

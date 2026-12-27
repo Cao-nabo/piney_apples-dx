@@ -127,6 +127,9 @@ pub struct Session {
     /// Not the game's: `Key::InvertCameraY`'s switch
     /// ([`Mode::set_invert_camera_y`]), handed to the area every frame.
     invert_camera_y: bool,
+    /// Not the game's: `Key::InvertEyeViewY`'s switch
+    /// ([`Mode::set_invert_eye_view_y`]), handed to the area every frame.
+    invert_eye_view_y: bool,
     /// Not the game's: how the rules want the frames drawn, and the stage
     /// and rules it was asked for ([`piney_rules::hook::Draw`]).
     looks: piney_render::Looks,
@@ -325,6 +328,7 @@ impl Session {
             portal_clear_bonus_pct: 20,
             bench_exp_pct: 60,
             invert_camera_y: false,
+            invert_eye_view_y: false,
             looks: piney_render::Looks::default(),
             looks_asked: None,
             sys_frames: 0,
@@ -506,6 +510,7 @@ impl Session {
                 a.set_portal_clear_bonus_pct(self.portal_clear_bonus_pct);
                 a.set_bench_exp_pct(self.bench_exp_pct);
                 a.set_invert_camera_y(self.invert_camera_y);
+                a.set_invert_eye_view_y(self.invert_eye_view_y);
             }
             Stage::Desktop(d) => d.set_sys_frames(self.sys_frames),
             _ => {}
@@ -758,6 +763,10 @@ impl Mode for Session {
 
     fn set_invert_camera_y(&mut self, on: bool) {
         self.invert_camera_y = on;
+    }
+
+    fn set_invert_eye_view_y(&mut self, on: bool) {
+        self.invert_eye_view_y = on;
     }
 
     fn looks(&self) -> piney_render::Looks {

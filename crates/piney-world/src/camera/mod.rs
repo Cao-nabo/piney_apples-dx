@@ -112,8 +112,13 @@ pub struct Camera {
     pub scheme: Scheme,
     /// Not the game's: `World::set_invert_camera_y` — none of the four
     /// schemes set `scheme.rev_ud`, so this flips it for every scheme
-    /// instead ([`Camera::pos_calc`]).
+    /// instead ([`Camera::pos_calc`]). Third person alone; the eye view
+    /// has its own below.
     pub invert_pitch: bool,
+    /// Not the game's: `World::set_invert_eye_view_y`, apart from
+    /// `invert_pitch` so a player can want one inverted and not the
+    /// other ([`Camera::eye_turn`], [`Camera::eye_beside`]).
+    pub invert_pitch_eye: bool,
     /// `ccCam.matrix` after the last `cameraSet`: world to view.
     pub world_view: [V4; 4],
     /// `ccView.world_screen`: world to GS primitive coordinates.
@@ -263,6 +268,7 @@ impl Camera {
             puppet_show: false,
             scheme,
             invert_pitch: false,
+            invert_pitch_eye: false,
             world_view: [[0; 4]; 4],
             world_screen: [[0; 4]; 4],
             shake: Shake::default(),
@@ -643,7 +649,7 @@ impl Camera {
                 aside = -a;
             }
         }
-        let up = turned(if self.scheme.rev_ud { k(-1.5) } else { k(1.5) }, cosf);
+        let up = turned(if self.scheme.rev_ud ^ self.invert_pitch_eye { k(-1.5) } else { k(1.5) }, cosf);
         let c = self.list.cam_mut(CamId::Field);
         let dz = rad2deg(c.rot2[2]).wrapping_add(aside);
         let dx = within_eye_pitch(rad2deg(c.rot2[0]).wrapping_sub(up));
@@ -683,7 +689,14 @@ impl Camera {
             }
         }
         dz = dz.wrapping_add(a);
-        dx = dx.wrapping_add(to_int(mul(from_int(i32::from(pad.pow_r)), mul(ONE, cosf(pad.dirc_r)))) as i16);
+        // Not the game's: `cameraSetEyeLevel` never checked `rev_ud` here
+        // (none of the four schemes set it), so `Camera::invert_pitch_eye`
+        // is the only thing that can flip this.
+        let mut db = to_int(mul(from_int(i32::from(pad.pow_r)), mul(ONE, cosf(pad.dirc_r)))) as i16;
+        if self.invert_pitch_eye {
+            db = db.wrapping_neg();
+        }
+        dx = dx.wrapping_add(db);
         dx = within_eye_pitch(dx);
         rot[2] = deg2rad(dz);
         rot[0] = deg2rad(dx);
