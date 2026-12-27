@@ -44,6 +44,10 @@ impl Group {
     }
 }
 
+/// Not the game's: HudScale and MinimapScale's quick picks, beside their
+/// own full slider ([`Launcher::slider_with_presets`]).
+const SIZE_PRESETS: &[(f64, &str)] = &[(0.5, "Small"), (0.75, "Medium"), (1.0, "Original")];
+
 /// Whether `k` is a key binding's row.
 pub(super) fn is_key(k: Key) -> bool {
     matches!(k.setting().kind, Kind::Key)
@@ -514,12 +518,15 @@ impl Launcher {
         let s = k.setting();
         let free = self.game_free();
         let v = self.options.get(k);
-        let control = match s.kind.control() {
-            Control::Switch => self.switch(Target::Setting(k), v.as_bool(), free, cx),
-            Control::Segmented => self.segmented(s, v, free, cx),
-            Control::Slider => self.slider(s, v, free, cx),
-            Control::Stepper => self.stepper(s, v, free, cx),
-            Control::Key | Control::Button => self.binding_field(k, v, free, cx),
+        let control = match (k, s.kind.control()) {
+            // Not the game's: Small/Medium/Original quick picks beside the
+            // slider, so a quick choice and a precise one both work.
+            (Key::HudScale | Key::MinimapScale, _) => self.slider_with_presets(s, v, free, cx),
+            (_, Control::Switch) => self.switch(Target::Setting(k), v.as_bool(), free, cx),
+            (_, Control::Segmented) => self.segmented(s, v, free, cx),
+            (_, Control::Slider) => self.slider(s, v, free, cx),
+            (_, Control::Stepper) => self.stepper(s, v, free, cx),
+            (_, Control::Key | Control::Button) => self.binding_field(k, v, free, cx),
         };
         let help = match v.as_button() {
             _ if self.binding != Some(k) || !is_button(k) => s.help.to_string(),
@@ -755,6 +762,40 @@ impl Launcher {
             })
             .collect();
         widgets::segmented(parts).when(!enabled, |d| d.opacity(0.5)).into_any_element()
+    }
+
+    /// Not the game's: HudScale and MinimapScale's own row, Small/Medium/
+    /// Original beside the full slider — a quick pick for players who want
+    /// one, the slider's own precision for players who want that instead.
+    fn slider_with_presets(&self, s: &'static Setting, v: Value, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let k = s.key;
+        let parts = SIZE_PRESETS
+            .iter()
+            .enumerate()
+            .map(|(i, &(f, label))| {
+                let value = Value::Float(f);
+                let on: Option<widgets::OnClick> = enabled.then(|| {
+                    Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.set_option(k, value);
+                        cx.notify();
+                    })) as widgets::OnClick
+                });
+                widgets::Segment {
+                    id: SharedString::from(format!("{k:?}-preset-{i}")),
+                    label: label.into(),
+                    chosen: v == value,
+                    lit: false,
+                    on,
+                }
+            })
+            .collect();
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(widgets::segmented(parts).when(!enabled, |d| d.opacity(0.5)))
+            .child(self.slider(s, v, enabled, cx))
+            .into_any_element()
     }
 
     /// A track filled to the value, a thumb on it and the value beside it.

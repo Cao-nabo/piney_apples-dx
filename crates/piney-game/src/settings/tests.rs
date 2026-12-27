@@ -219,14 +219,13 @@ fn flags_override_the_file_for_the_run() {
     assert_eq!(run.display().hud_scale, 0.75);
     assert!(!run.display().vsync);
     assert_eq!(file.get(Key::RenderScale), Value::Int(2), "the file's own unchanged");
-    // A speed after --dvd, --windowed, --no-vsync; a choice's flag takes
-    // any number, not just one of its picks.
+    // A speed after --dvd, --windowed, --no-vsync; clamped as before.
     let (over, _) =
         cli::take(["--dvd", "1.5", "--windowed", "--no-vsync", "--hud-scale", "0.2"].map(String::from)).unwrap();
     assert_eq!(over.disc_speed(), Some(1.5));
     assert_eq!(over.get(Key::Fullscreen), Value::Bool(false));
     assert_eq!(over.get(Key::Vsync), Value::Bool(false));
-    assert_eq!(over.get(Key::HudScale), Value::Float(0.2));
+    assert_eq!(over.get(Key::HudScale), Value::Float(0.5));
     // Bad values are said.
     assert!(cli::take(["--render-scale", "big"].map(String::from)).unwrap_err().contains("1 to 8"));
     assert!(cli::take(["--voice", "fr"].map(String::from)).unwrap_err().contains("en"));
@@ -283,8 +282,8 @@ fn steps_and_shows() {
     assert_eq!(disc.step(Value::Float(2.25), false), Value::Float(2.0));
     assert_eq!(disc.step(Value::Float(8.0), true), Value::Float(8.0));
     let hud = Key::HudScale.setting();
-    assert_eq!(hud.show(Value::Float(0.75)), "Medium");
-    assert_eq!(hud.step(Value::Float(0.75), false), Value::Float(0.5));
+    assert_eq!(hud.show(Value::Float(0.75)), "75%");
+    assert_eq!(hud.step(Value::Float(0.75), false), Value::Float(0.7));
     assert_eq!(Key::RenderScale.setting().show(Value::Int(3)), "3x");
     assert_eq!(Key::Vsync.setting().cycle(Value::Bool(true)), Value::Bool(false));
     let fps = Key::FpsCap.setting();
