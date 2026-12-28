@@ -1418,7 +1418,7 @@ impl Launcher {
             }
             Target::SaveEditor => {}
             Target::Repo => cx.open_url(report::REPO),
-            Target::Releases => cx.open_url(report::RELEASES),
+            Target::Releases => cx.open_url(report::DX_RELEASES),
             Target::Issues => cx.open_url(report::ISSUES),
         }
         cx.notify();

@@ -1,8 +1,13 @@
-//! Whether a newer piney-apples is out: one read of GitHub's latest
+//! Whether a newer piney-apples-dx is out: one read of GitHub's latest
 //! release at start, on a thread of its own, when Settings allows it (on
 //! by default). Nothing else is sent; no account, no download, no install:
 //! the Library says the version is out and opens its release page, and
-//! the player puts the new program where the old one is.
+//! the player puts the new program where the old one is. DX addition, not
+//! upstream: checked against this fork's own releases, not the original's
+//! — a dx build has its own version numbers and its own features (and may
+//! deliberately sit behind upstream's own tip for a time, see
+//! `.github/upstream-sync-point.txt`), so upstream's latest tag is not
+//! what a dx player should be pointed at.
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -10,7 +15,7 @@ use std::time::Duration;
 use semver::Version;
 
 /// The newest published release (GitHub leaves out drafts and pre-releases).
-const LATEST: &str = "https://api.github.com/repos/Toyz/piney_apples/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/Cao-nabo/piney_apples-dx/releases/latest";
 const WAIT: Duration = Duration::from_secs(10);
 
 /// A release newer than this program.
@@ -33,7 +38,7 @@ pub fn newer(current: &str, json: &str) -> Result<Option<Release>, String> {
     if flagged("draft") || flagged("prerelease") || version <= current {
         return Ok(None);
     }
-    let url = field("html_url").map_or_else(|| format!("{}/tag/{tag}", crate::report::RELEASES), str::to_string);
+    let url = field("html_url").map_or_else(|| format!("{}/tag/{tag}", crate::report::DX_RELEASES), str::to_string);
     Ok(Some(Release { version, url }))
 }
 
@@ -73,7 +78,7 @@ mod tests {
 
     fn answer(tag: &str, draft: bool, pre: bool) -> String {
         format!(
-            r#"{{"tag_name":"{tag}","draft":{draft},"prerelease":{pre},"html_url":"https://github.com/Toyz/piney_apples/releases/tag/{tag}"}}"#
+            r#"{{"tag_name":"{tag}","draft":{draft},"prerelease":{pre},"html_url":"https://github.com/Cao-nabo/piney_apples-dx/releases/tag/{tag}"}}"#
         )
     }
 
@@ -81,7 +86,7 @@ mod tests {
     fn only_a_newer_published_release() {
         let got = newer("0.1.0", &answer("v0.1.1", false, false)).unwrap().unwrap();
         assert_eq!(got.version, Version::new(0, 1, 1));
-        assert_eq!(got.url, "https://github.com/Toyz/piney_apples/releases/tag/v0.1.1");
+        assert_eq!(got.url, "https://github.com/Cao-nabo/piney_apples-dx/releases/tag/v0.1.1");
         assert_eq!(newer("0.1.0", &answer("v0.2.0", false, false)).unwrap().unwrap().version, Version::new(0, 2, 0));
         assert_eq!(newer("0.1.0", &answer("v0.1.0", false, false)), Ok(None));
         assert_eq!(newer("0.2.0", &answer("v0.1.9", false, false)), Ok(None));
@@ -90,7 +95,7 @@ mod tests {
         // A tag without its v, and an answer with no page.
         assert!(newer("0.1.0", &answer("0.1.1", false, false)).unwrap().is_some());
         let bare = newer("0.1.0", r#"{"tag_name":"v0.3.0"}"#).unwrap().unwrap();
-        assert_eq!(bare.url, "https://github.com/Toyz/piney_apples/releases/tag/v0.3.0");
+        assert_eq!(bare.url, "https://github.com/Cao-nabo/piney_apples-dx/releases/tag/v0.3.0");
     }
 
     #[test]
