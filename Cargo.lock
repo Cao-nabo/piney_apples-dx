@@ -4821,7 +4821,7 @@ dependencies = [
 
 [[package]]
 name = "piney-launcher"
-version = "0.1.18-dx.1"
+version = "0.1.18-dx.2"
 dependencies = [
  "gpui",
  "gpui_platform",

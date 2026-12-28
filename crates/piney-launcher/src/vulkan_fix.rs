@@ -13,12 +13,15 @@
 //! working ICD manifest as it stands, plus a corrected copy of any whose
 //! named library is missing but exists under another, common path.
 
+#[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
 
 /// Where every Linux installer looks for ICD manifests.
+#[cfg(target_os = "linux")]
 const ICD_DIR: &str = "/usr/share/vulkan/icd.d";
 
 /// Common library directories across distros' layouts, tried in order.
+#[cfg(target_os = "linux")]
 const LIB_DIRS: &[&str] =
     &["/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/lib/x86_64-linux-gnu", "/lib64", "/lib"];
 

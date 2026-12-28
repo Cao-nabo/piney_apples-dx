@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 #[cfg(target_os = "linux")]
 const RELEASE: &str = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0";
 
+#[cfg(target_os = "linux")]
 struct Asset {
     zip_name: &'static str,
     sha256: &'static str,
