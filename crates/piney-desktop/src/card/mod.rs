@@ -1231,7 +1231,7 @@ mod tests {
     #[test]
     fn later_discs_name_each_save_directory_alike() {
         // The save folder names are in the parts' tables: none without them (CI).
-        if !Volume::AMERICAN.into_iter().all(piney_data::store::has_tables) {
+        if !Volume::PLAYED.into_iter().all(piney_data::store::has_tables) {
             return;
         }
         assert_eq!(dir_name(Volume::Inf, 2), "BASLUS-00001DOTHACK");

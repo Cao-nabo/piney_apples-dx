@@ -676,7 +676,7 @@ mod tests {
     /// fewer.
     #[test]
     fn the_four_volumes() {
-        if !Volume::AMERICAN.into_iter().all(crate::store::has_tables) {
+        if !Volume::PLAYED.into_iter().all(crate::store::has_tables) {
             eprintln!("skipped: no tables");
             return;
         }
@@ -718,7 +718,7 @@ mod tests {
     /// on every volume, so `GO(1)` reaches its switch for them.
     #[test]
     fn numbered_story_maps_have_model_1() {
-        if !Volume::AMERICAN.into_iter().all(crate::store::has_tables) {
+        if !Volume::PLAYED.into_iter().all(crate::store::has_tables) {
             eprintln!("skipped: no tables");
             return;
         }
@@ -734,7 +734,7 @@ mod tests {
     /// story area nor a lake.
     #[test]
     fn world_man_init_picks_a_plain_field() {
-        if !Volume::AMERICAN.into_iter().all(crate::store::has_tables) {
+        if !Volume::PLAYED.into_iter().all(crate::store::has_tables) {
             eprintln!("skipped: no tables");
             return;
         }
