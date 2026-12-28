@@ -433,6 +433,13 @@ pub fn play(
     if let Some(icd) = crate::vulkan_fix::icd_override() {
         cmd.env("VK_ICD_FILENAMES", icd);
     }
+    // DX addition, not upstream: `crate::upscale_job`'s own output, read
+    // by `piney_render::texpack` when it is there; nothing when it is not
+    // (no upscale has been run), same as the setting off.
+    let texpack_dir = places.root.join("texpack");
+    if texpack_dir.is_dir() {
+        cmd.env("PINEY_TEXPACK", &texpack_dir);
+    }
     let child = cmd.spawn()?;
     Ok(Playing { volume: v, child, log })
 }
