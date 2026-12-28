@@ -441,8 +441,7 @@ fn main() {
                         own: None,
                     };
                     let mut run_exp = piney_battle::rules::exp::RunExp::default();
-                    let mut cleared_rooms = piney_battle::rules::exp::ClearedRooms::default();
-                    r.combat.frame(&mut x, &mut NoFx, &mut run_exp, &mut cleared_rooms);
+                    r.combat.frame(&mut x, &mut NoFx, &mut run_exp);
                 }
                 r.combat.shows.clear();
                 let fellows: Vec<String> =

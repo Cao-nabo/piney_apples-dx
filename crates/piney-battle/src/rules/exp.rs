@@ -63,69 +63,19 @@ impl Party {
     }
 }
 
-/// The percent knobs a kill's XP travels through (port addition, not in
-/// the original game, bundled together so [`exp_for_kill`] and
-/// [`exp_distributor`] stay under clippy's argument count): `room` scales
-/// it before the party splits it ([`ClearedRooms`]); `bench` is then a
-/// member out of the party's share of that (the game's own fixed 60
-/// unless `Key::BenchedExpShare` raises it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExpPcts {
-    pub room: i32,
-    pub bench: i32,
-}
-
 /// Experience one kill gives a member: `expCalcTbl[clamp(enemy level -
-/// member level, -10, 10) + 10]`, scaled by [`ExpPcts`].
-pub fn exp_for_kill(t: &Tables, enemy_level: i16, level: i16, in_party: bool, pcts: ExpPcts) -> i32 {
+/// member level, -10, 10) + 10]`, `bench` a member out of the party's
+/// share of it (the game's own fixed 60 unless `Key::BenchedExpShare`
+/// raises it).
+pub fn exp_for_kill(t: &Tables, enemy_level: i16, level: i16, in_party: bool, bench: i32) -> i32 {
     let d = (i32::from(enemy_level) - i32::from(level)).clamp(-10, 10);
     let e = i32::from(t.exp_calc[(d + 10) as usize]);
-    let e = cdiv(e * pcts.room, 100);
-    if in_party { e } else { cdiv(e * pcts.bench, 100) }
-}
-
-/// Rooms already fully cleared once this visit (port addition, not in the
-/// original game, tracked per [`crate::combat::Combat`] so it resets with
-/// a new visit): a kill in a room already marked here gets
-/// [`ClearedRooms::REPEAT_PCT`] percent XP instead of the usual 100%, so
-/// leaving a room and coming back to a respawned wave within the same
-/// visit is no longer as efficient as fresh content. A room is marked the
-/// moment its last enemy dies (checked by the caller, e.g. via
-/// `piney_world::world::room_clear`), so the kill that finishes a room's
-/// first clear is never itself reduced.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ClearedRooms {
-    rooms: std::collections::HashSet<(i32, i32)>,
-}
-
-impl ClearedRooms {
-    /// The percent of normal XP a kill gets in a room already marked
-    /// cleared: half — still worth finishing a respawned wave, not worth
-    /// grinding on purpose.
-    pub const REPEAT_PCT: i32 = 50;
-
-    /// Was (floor, block) marked cleared before now?
-    pub fn was_cleared(&self, floor: i32, block: i32) -> bool {
-        self.rooms.contains(&(floor, block))
-    }
-
-    /// The scale to give a kill in (floor, block) right now: 100 if it is
-    /// not yet marked cleared, [`Self::REPEAT_PCT`] if it is.
-    pub fn scale_pct(&self, floor: i32, block: i32) -> i32 {
-        if self.was_cleared(floor, block) { Self::REPEAT_PCT } else { 100 }
-    }
-
-    /// Mark (floor, block) cleared, once the caller confirms its last
-    /// enemy is dead.
-    pub fn mark_cleared(&mut self, floor: i32, block: i32) {
-        self.rooms.insert((floor, block));
-    }
+    if in_party { e } else { cdiv(e * bench, 100) }
 }
 
 /// Every kill's XP this visit, added up (port addition, not in the
 /// original game, tracked per [`crate::combat::Combat`] so it resets with
-/// a new visit, same as [`ClearedRooms`]): once every portal in the
-/// dungeon is opened
+/// a new visit): once every portal in the dungeon is opened
 /// ([`piney_battle::enemy::entry::Out::AreaCleared`]), [`Self::bonus`]
 /// turns `pct` percent of it into a one-time lump sum, rewarding a full,
 /// thorough clear instead of a quick one. Replaces an earlier back-to-back
@@ -221,7 +171,7 @@ fn distribute(
 /// 0x0051f450; not below 0), then each of the 18
 /// characters (21 from Mutation on) gains [`exp_for_kill`] ([`distribute`]).
 /// The enemy table's own `exp` is never read; levels are checked later
-/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`. See [`ExpPcts`].
+/// (`ccSpcCheckLevelUp`). `count` is `ccSystem.count`.
 pub fn exp_distributor(
     t: &Tables,
     scene: &mut Scene,
@@ -229,13 +179,13 @@ pub fn exp_distributor(
     save: &mut SaveData,
     level: i16,
     count: u32,
-    pcts: ExpPcts,
+    bench_pct: i32,
 ) -> Vec<ExpGain> {
     let least = if t.volume.first() { 1 } else { 2 };
     let e = save.i16(SAVE_EROSION).wrapping_sub((count % 3 + least) as i16);
     save.set_i16(SAVE_EROSION, if e < 0 { 0 } else { e });
     distribute(t, scene, party, save, false, |member_level, in_party| {
-        exp_for_kill(t, level, member_level, in_party, pcts)
+        exp_for_kill(t, level, member_level, in_party, bench_pct)
     })
 }
 
@@ -450,19 +400,10 @@ mod tests {
     #[test]
     fn exp_table_clamps() {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
-        let pcts = ExpPcts { room: 100, bench: 60 };
-        assert_eq!(exp_for_kill(&t, 50, 1, true, pcts), 200);
-        assert_eq!(exp_for_kill(&t, 1, 50, true, pcts), 0);
-        assert_eq!(exp_for_kill(&t, 5, 5, true, pcts), 100);
-        assert_eq!(exp_for_kill(&t, 5, 5, false, pcts), 60);
-    }
-
-    #[test]
-    fn exp_for_kill_applies_room_repeat_scale() {
-        let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
-        // Same-level kill: base 100. Already-cleared room (50%) -> 50.
-        let pcts = ExpPcts { room: ClearedRooms::REPEAT_PCT, bench: 60 };
-        assert_eq!(exp_for_kill(&t, 5, 5, true, pcts), 50);
+        assert_eq!(exp_for_kill(&t, 50, 1, true, 60), 200);
+        assert_eq!(exp_for_kill(&t, 1, 50, true, 60), 0);
+        assert_eq!(exp_for_kill(&t, 5, 5, true, 60), 100);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, 60), 60);
     }
 
     #[test]
@@ -470,8 +411,8 @@ mod tests {
         let t = Tables { exp_calc: std::array::from_fn(|i| i as i16 * 10), ..Tables::default() };
         // Same-level kill: base 100. The game's own 60% share, then full
         // parity with the party at 100.
-        assert_eq!(exp_for_kill(&t, 5, 5, false, ExpPcts { room: 100, bench: 60 }), 60);
-        assert_eq!(exp_for_kill(&t, 5, 5, false, ExpPcts { room: 100, bench: 100 }), 100);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, 60), 60);
+        assert_eq!(exp_for_kill(&t, 5, 5, false, 100), 100);
     }
 
     #[test]
@@ -482,15 +423,6 @@ mod tests {
         assert_eq!(r.bonus(0), 0); // off: exactly the game's own pacing
         assert_eq!(r.bonus(20), 50); // 20% of 250
         assert_eq!(r.bonus(100), 250);
-    }
-
-    #[test]
-    fn cleared_rooms_tracks_and_scales() {
-        let mut c = ClearedRooms::default();
-        assert_eq!(c.scale_pct(0, 2), 100); // not cleared yet: full XP
-        c.mark_cleared(0, 2);
-        assert_eq!(c.scale_pct(0, 2), ClearedRooms::REPEAT_PCT); // a repeat: reduced
-        assert_eq!(c.scale_pct(0, 3), 100); // a different room: unaffected
     }
 
     /// The end-to-end path the live game takes when the "all portals open"

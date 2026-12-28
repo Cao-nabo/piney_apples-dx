@@ -510,12 +510,10 @@ pub struct Combat {
     /// `Key::PortalClearBonus`'s percent (port addition, not in the
     /// original game), handed down every frame. 0 (the default, and what
     /// turning the setting off gives) distributes no bonus at all. The
-    /// run's accrued XP and the anti-grind-loop state this feeds
-    /// ([`piney_battle::rules::exp::RunExp`],
-    /// [`piney_battle::rules::exp::ClearedRooms`]) live on
-    /// [`crate::carry::Carry`] instead of here, since `Combat` is rebuilt
-    /// on every room or floor change within a visit, not only on leaving
-    /// the area.
+    /// run's accrued XP this feeds ([`piney_battle::rules::exp::RunExp`])
+    /// lives on [`crate::carry::Carry`] instead of here, since `Combat` is
+    /// rebuilt on every room or floor change within a visit, not only on
+    /// leaving the area.
     pub portal_clear_bonus_pct: i32,
     /// `Key::BenchedExpShare`'s percent (port addition, not in the
     /// original game), handed down every frame: the share of a kill's (or
@@ -1675,15 +1673,9 @@ impl Combat {
 
     /// One frame of the battle's tasks (see the module's table), after the
     /// camera's.
-    pub fn frame(
-        &mut self,
-        x: &mut Tasks,
-        fx: &mut dyn FxTasks,
-        run_exp: &mut piney_battle::rules::exp::RunExp,
-        cleared_rooms: &mut piney_battle::rules::exp::ClearedRooms,
-    ) {
+    pub fn frame(&mut self, x: &mut Tasks, fx: &mut dyn FxTasks, run_exp: &mut piney_battle::rules::exp::RunExp) {
         if let Some(e) = self.frame_to_entry(x) {
-            self.frame_from_entry(x, fx, e, run_exp, cleared_rooms);
+            self.frame_from_entry(x, fx, e, run_exp);
             self.particle_task(x, fx);
         }
     }
@@ -2285,7 +2277,6 @@ impl Combat {
         fx: &mut dyn FxTasks,
         e: EntryDone,
         run_exp: &mut piney_battle::rules::exp::RunExp,
-        cleared_rooms: &mut piney_battle::rules::exp::ClearedRooms,
     ) {
         let EntryDone { kite_i, first_show, party, annihilated, checks, ents, exps } = e;
         let d = self.data.clone();
@@ -2346,15 +2337,10 @@ impl Combat {
                 a.ch.blend = blend.fog();
             }
         }
-        let (floor, block) = (self.ctrl.floor, self.ctrl.block);
         for level in exps {
-            let pcts = exp::ExpPcts { room: cleared_rooms.scale_pct(floor, block), bench: self.bench_exp_pct };
-            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, pcts) {
+            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, self.bench_exp_pct) {
                 run_exp.add(g.exp);
                 self.shows.push(Show::Exp(g));
-            }
-            if crate::world::room_clear(&self.ctrl, &self.foes, floor, block) {
-                cleared_rooms.mark_cleared(floor, block);
             }
         }
         // DX addition, not upstream: every portal in the dungeon opened

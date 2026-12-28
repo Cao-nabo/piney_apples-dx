@@ -81,11 +81,6 @@ pub struct Carry {
     /// freshly built (`World::enter`'s `None` branches).
     #[serde(default)]
     pub run_exp: piney_battle::rules::exp::RunExp,
-    /// Not the game's (port addition): the anti-grind-loop state, see
-    /// [`piney_battle::rules::exp::ClearedRooms`]. Same lifetime reasoning
-    /// as [`Self::run_exp`].
-    #[serde(default)]
-    pub cleared_rooms: piney_battle::rules::exp::ClearedRooms,
 }
 
 /// `g_entryList`: what `ccThEntryCtrlDelete` (gcmn 0x00431d10) left of the
@@ -254,7 +249,6 @@ impl Carry {
             entry_list: EntryList::default(),
             rule_room: None,
             run_exp: Default::default(),
-            cleared_rooms: Default::default(),
         }
     }
 

@@ -18,8 +18,6 @@ gameplay pass on top of the original engine port:
   at once, instead of grinding kill chains for it.
 - **Benched member's XP share** (Settings > Gameplay): raise how much XP a
   party member sitting out still earns, up to full parity with the party.
-- An anti-grind-loop reduction (half XP for re-clearing a room you already
-  cleared this visit)
 - Snappier combat (faster attack recovery, and Hold to attack)
 - Optional AI-upscaled textures ([docs/dx/TEXTURES.md](docs/dx/TEXTURES.md)):
   one switch in Settings > Display runs Real-ESRGAN for you (downloaded the

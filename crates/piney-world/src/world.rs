@@ -525,9 +525,8 @@ impl World {
                     None => {
                         // A freshly generated field: not a continuation of
                         // whatever was last cleared (port addition, see
-                        // `Carry::run_exp`/`Carry::cleared_rooms`).
+                        // `Carry::run_exp`).
                         carry.run_exp = piney_battle::rules::exp::RunExp::default();
-                        carry.cleared_rooms = piney_battle::rules::exp::ClearedRooms::default();
                         let mut params = world_man.field_params();
                         params.event = scene.field.max(0);
                         let field = FieldArea::with_world(
@@ -563,9 +562,8 @@ impl World {
                     None => {
                         // A freshly generated dungeon: not a continuation
                         // of whatever was last cleared (port addition, see
-                        // `Carry::run_exp`/`Carry::cleared_rooms`).
+                        // `Carry::run_exp`).
                         carry.run_exp = piney_battle::rules::exp::RunExp::default();
-                        carry.cleared_rooms = piney_battle::rules::exp::ClearedRooms::default();
                         Box::new(DungeonArea::new_banned(
                             &archive,
                             volume,
@@ -2964,7 +2962,7 @@ impl World {
             );
             x.spcs = Some(&mut self.carry.gcmn.spcs);
             x.own = Some(&*cast);
-            self.combat.frame_from_entry(&mut x, self.fx.tasks(), done, &mut self.carry.run_exp, &mut self.carry.cleared_rooms);
+            self.combat.frame_from_entry(&mut x, self.fx.tasks(), done, &mut self.carry.run_exp);
         }
         // Kite's effTransfers, asked of the game too.
         let transfers = self.combat.shows[first..]
