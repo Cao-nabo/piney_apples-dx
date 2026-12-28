@@ -4,21 +4,18 @@
 [Toyz/piney_apples](https://github.com/Toyz/piney_apples) with a DX
 gameplay pass on top of the original engine port:
 
-- **Widescreen** (Settings > Display): stretches the whole picture to fill
-  the window's own shape, the way an emulator does it — the game still
-  renders its own 512 x 448, nothing upstream changes size.
 - **Split HUD sizing** (Settings > Display): size the minimap and the party
   panels on their own, each Small/Medium/Original, instead of one slider
   sizing both together.
 - **Invert camera Y** (Settings > Controls): two separate switches, one for
   the normal camera and one for the eye view (L2), since a player can want
   one inverted and not the other.
-- **Portal-clear XP bonus** (Settings > Gameplay): open every portal in a
-  dungeon before leaving it and the visit's XP is topped up by a percent, all
-  at once.
-- **Benched member's XP share** (Settings > Gameplay): raise how much XP a
-  party member sitting out still earns, up to full parity with the party.
-- Snappier combat (faster attack recovery, and Hold to attack)
+- **Portal-clear bonus** and **Benched member's XP share** (Rules page): open
+  every portal in an area before leaving it for a lump-sum XP bonus, and raise
+  how much XP a party member sitting out still earns, up to full parity with
+  the party. On by default, matching how these worked here before upstream's
+  own Rules system existed.
+- Snappier combat (faster attack recovery)
 - Optional AI-upscaled textures ([docs/dx/TEXTURES.md](docs/dx/TEXTURES.md)):
   one switch in Settings > Display runs Real-ESRGAN for you (downloaded the
   first time) — your own disc's textures only, never shipped here.
@@ -26,8 +23,10 @@ gameplay pass on top of the original engine port:
 All of it lives on the `dx` branch and is additive on top of
 the original engine — nothing here changes what the original project does;
 see [Toyz/piney_apples](https://github.com/Toyz/piney_apples) for that.
-This fork stays in sync with upstream automatically (see
-`.github/workflows/sync-upstream.yml`), so everything below this point is
+This fork tracks upstream up to a pinned commit
+(`.github/upstream-sync-point.txt`), bumped by hand once a newer commit is
+checked safe; `.github/workflows/sync-upstream.yml` then proposes a PR
+bringing dx up to that pin automatically. Everything below this point is
 upstream's own README, describing the base engine port.
 
 ---
