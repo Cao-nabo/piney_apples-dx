@@ -15,7 +15,7 @@ gameplay pass on top of the original engine port:
   one inverted and not the other.
 - **Portal-clear XP bonus** (Settings > Gameplay): open every portal in a
   dungeon before leaving it and the visit's XP is topped up by a percent, all
-  at once, instead of grinding kill chains for it.
+  at once.
 - **Benched member's XP share** (Settings > Gameplay): raise how much XP a
   party member sitting out still earns, up to full parity with the party.
 - Snappier combat (faster attack recovery, and Hold to attack)
