@@ -6,7 +6,7 @@
 
 use piney_data::sound::{SeTbl, SqLoad, SqTbl, Tables, WaveData};
 use piney_data::tables::voice::{VoiceData, VoiceTable};
-use piney_data::volume::{Revision, Volume};
+use piney_data::volume::{Game, Revision, Volume};
 
 use crate::se3d::{self, Listener, V4};
 
@@ -512,11 +512,12 @@ pub fn bgm_plan(volume: Volume, context: i32, play_type: i8, hold: bool, w: &Bgm
 }
 
 /// Whether `ccSndBgmCtrl`'s desktop case starts sequence 1 for `dtBgm`
-/// `no`: rows 27 and 7, and from Outbreak on 47 too (OUT main 0x0017dca8).
+/// `no`: rows 27 and 7, and 47 too from Outbreak on (OUT main 0x0017dca8)
+/// and on Japan's Vol. 4 (QUAJ 0x0017c580).
 pub fn desktop_second(volume: Volume, no: i32) -> bool {
     match no {
         27 | 7 => true,
-        47 => volume.revision() >= Revision::Out,
+        47 => volume.revision() >= Revision::Out || volume == Volume::QuaJp,
         _ => false,
     }
 }
@@ -530,14 +531,9 @@ pub fn master_volume(main: i32) -> u16 {
 /// (0x001834e0) tests the row it starts and the row it replaces for these.
 pub const SECOND_SEQUENCE: [i32; 3] = [47, 27, 7];
 
-impl Default for Driver {
-    fn default() -> Self {
-        Driver::new()
-    }
-}
-
 impl Driver {
-    pub fn new() -> Driver {
+    /// The driver as `volume`'s disc has it, on that disc's voice tables.
+    pub fn new(volume: piney_data::volume::Volume) -> Driver {
         let t = SqTbl { midi_port: 0, hd_port: 1, vol: 0 };
         Driver {
             main_vol: 256,
@@ -568,8 +564,8 @@ impl Driver {
             voice_slots: [VoiceSlot::Free; 2],
             vd_request: None,
             voice_file: 0,
-            voice: piney_data::tables::voice::of(piney_data::volume::Volume::Inf),
-            volume: piney_data::volume::Volume::Inf,
+            voice: piney_data::tables::voice::of(volume),
+            volume,
             context: 0,
             play_type: 0,
             battle_bank: false,
@@ -981,8 +977,8 @@ impl Driver {
     /// `ccSndChangeData(&Wave[dtBgm], -1)`, load only; `gameStart` set;
     /// then `ccSndBgmCtrl`'s desktop case: nothing while `sound 10` holds
     /// it (the endings'), else sequence 1 for rows 27 and 7 and sequence
-    /// 0 for every other - row 47 included on Infection and Mutation,
-    /// which the jukebox plays as sequence 1 ([`desktop_second`]).
+    /// 0 for every other - on the earlier discs row 47 too, which the
+    /// jukebox plays as sequence 1 ([`desktop_second`]).
     pub fn desktop(&mut self, tables: &Tables, w: WaveData, out: &mut Vec<Command>) {
         self.change_data_fresh(tables, &w, out);
         self.game_start = true;
@@ -1413,11 +1409,6 @@ impl Driver {
         self.words_num = 0;
     }
 
-    /// The disc's voice tables (`Audio` sets them from the disc).
-    pub fn set_voice(&mut self, voice: &'static piney_data::tables::voice::Voice) {
-        self.voice = voice;
-    }
-
     /// `ccEvVoiceStop()` (0x0017ee40): a slot that stops channel 0. From
     /// Mutation on (MUT 0x00181f80) nothing while the Flag Race holds the
     /// music (`ccSnd +0x13a`), so a box's OK leaves its `BGM.BIN` track on;
@@ -1476,8 +1467,9 @@ impl Driver {
 /// (the jump table at 0x0034d830): the id less a base by character, the
 /// base by bit 0 of the skill's type (clear: 123 for most, 114 for 4 and
 /// 15, 150 for 9, 10, 16 and 17); past character 17, less 6. Quarantine's
-/// table runs to 21 (QUA 0x00252710): Tsukasa, Subaru and Sora (18-20)
-/// read row 0 or 1 in Japanese, and English rows of their own.
+/// table runs to 21 (QUA 0x00252710, QUAJ `skillVoicePlay` 0x0017fb30):
+/// Tsukasa, Subaru and Sora (18-20) read row 0 or 1 in Japanese, and English
+/// rows of their own.
 pub fn skill_row(volume: Volume, c: i16, sid: i16, type_bit: bool, english: bool) -> i32 {
     let clear = !type_bit;
     let s = i32::from(sid);
@@ -1495,7 +1487,7 @@ pub fn skill_row(volume: Volume, c: i16, sid: i16, type_bit: bool, english: bool
                 0
             }
         }
-        18..=20 if volume == Volume::Qua && !english => i32::from(clear),
+        18..=20 if volume.game() == Game::Quarantine && !english => i32::from(clear),
         18 if volume == Volume::Qua => {
             if clear {
                 s - 150
@@ -1593,7 +1585,7 @@ mod tests {
             eprintln!("skipped: no tables");
             return;
         }
-        let mut d = Driver::new();
+        let mut d = Driver::new(piney_data::volume::Volume::Inf);
         let mut out = Vec::new();
         d.set_output_mode(1);
         d.set_output_mode(2);
@@ -1617,7 +1609,7 @@ mod tests {
             eprintln!("skipped: no tables");
             return;
         }
-        let mut d = Driver::new();
+        let mut d = Driver::new(piney_data::volume::Volume::Inf);
         d.sq_num = 2;
         for t in &mut d.sqtbl {
             t.vol = 200;
@@ -1659,7 +1651,7 @@ mod tests {
             eprintln!("skipped: no tables");
             return;
         }
-        let mut d = Driver::new();
+        let mut d = Driver::new(piney_data::volume::Volume::Inf);
         d.sq_num = 3;
         for t in &mut d.sqtbl {
             t.vol = 200;

@@ -219,6 +219,12 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// Member `id`'s row in the save's lists: a `charTbl` row of the
+    /// volume's (0-17, from Mutation on 0-20).
+    pub fn member(&self, id: i32) -> usize {
+        id.clamp(0, self.texts.volume.characters() as i32 - 1) as usize
+    }
+
     pub fn se(&mut self, n: i32) {
         self.req.push(Request::Se(n));
     }
@@ -283,6 +289,11 @@ pub struct MenuGlobals {
 pub struct MenuCtrl {
     /// The disc's.
     pub volume: Volume,
+    /// Not the game's: columns the picture has past each side of the 512
+    /// (docs/port/widescreen.md): the HUD's parts keep its corners
+    /// ([`crate::spr::Anchor`]), and a mark over the scene may stand there.
+    #[serde(skip)]
+    pub margin: u16,
     pub boot: Boot,
     /// +0x00 `panelBure[3]`: a party panel's shake, frames left.
     pub panel_bure: [u8; 3],
@@ -394,7 +405,7 @@ pub struct MenuCtrl {
     pub item: Option<crate::menus::useitem::ItemRun>,
     /// +0xb8 `menuFade`: the menu's own screen fader (Gate Out, Log Out,
     /// the Ryu Books), sent by `Disp` after `ccMsg`.
-    pub menu_fade: piney_demo::fade::ScFade,
+    pub menu_fade: piney_desktop::draw::fade::ScFade,
     /// `GtHackMenu`'s screen (`ccHackMenu`, a local of its frames) and
     /// what its `Select` ended with.
     pub hack: Option<Box<crate::menus::hack::HackMenu>>,
@@ -471,14 +482,23 @@ pub struct MenuCtrl {
     /// The OPTION pages' members (the Sound page's settings, +0x18c); see
     /// [`crate::menus::option`].
     pub option: crate::menus::option::OptionState,
-    /// Not the game's: a rule's item (category, id) to use on the target
-    /// the action button opened this menu on, instead of the menu
-    /// (piney-rules' `Action::UseItem`; [`crate::menus::target::use_instead`]).
+    /// Not the game's: a rule's item to use instead of the menu just opened
+    /// (piney-rules' `Action::UseItem`).
     #[serde(default)]
-    pub use_instead: Option<(i32, i32)>,
+    pub use_instead: Option<Instead>,
     /// A trace of calls for the harness (feature `trace`).
     #[cfg(feature = "trace")]
     pub trace: Vec<String>,
+}
+
+/// An item (category, id) used instead of a menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Instead {
+    /// On the target the action button opened the menu on
+    /// ([`crate::menus::target::use_instead`]).
+    OnTarget(i32, i32),
+    /// On Kite, the menu being Items ([`crate::menus::item::use_instead`]).
+    AtOnce(i32, i32),
 }
 
 impl MenuCtrl {
@@ -514,8 +534,9 @@ impl MenuCtrl {
             f.wv = 0;
             f.wi = 1;
         }
-        let noiz = Noiz::new(&mut || rng.rand(game));
+        let noiz = Noiz::new(volume, &mut || rng.rand(game));
         MenuCtrl {
+            margin: 0,
             volume,
             boot: Boot::WaitParty,
             panel_bure: [0; 3],
@@ -572,7 +593,7 @@ impl MenuCtrl {
             trap_num: 0,
             drain_num: 0,
             item: None,
-            menu_fade: piney_demo::fade::ScFade::default(),
+            menu_fade: piney_desktop::draw::fade::ScFade::default(),
             hack: None,
             hack_result: 0,
             data_drain: crate::menus::drain::DrainState::default(),

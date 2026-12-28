@@ -25,7 +25,7 @@ use piney_input::Pad;
 use piney_render::Frame;
 
 use crate::area::SceneTarget;
-use crate::area::{AreaMap, Disp, EnterCx, Exit, Scene, WorldMan, kind};
+use crate::area::{AreaMap, Corruption, Disp, EnterCx, Exit, Scene, WorldMan, kind};
 use crate::camera::{CamPad, Camera, Scheme};
 use crate::carry::Carry;
 use crate::chara::body::{Body, BodyLook, TRALL};
@@ -200,11 +200,6 @@ pub struct World {
     pub(crate) count: u32,
     /// `ccThGameCtrl` already run this frame ([`World::step_game_ctrl`]).
     pub(crate) ctrl_done: bool,
-    /// DX addition, not upstream: `Key::HoldToAttack`'s switch
-    /// ([`World::set_hold_to_attack`]), handed down every frame; not the
-    /// game's own state, so not kept with a save.
-    #[serde(skip)]
-    pub(crate) hold_to_attack: bool,
     /// The field's effects (piney-effect, installed by the runtime above).
     /// A state on disk holds them where the runtime does ([`FieldFx::as_any`]):
     /// the world reads back with none, and the runtime puts its own in.
@@ -374,7 +369,6 @@ impl World {
             fades: Default::default(),
             count: 0,
             ctrl_done: false,
-            hold_to_attack: true,
             fx: Box::new(combat::NoFx),
             ambient_calls: Vec::new(),
             condition_fx: true,
@@ -474,14 +468,11 @@ impl World {
         // row, whose model picks the story map. A dungeon's way out
         // (ChangeArea(1, 9) from area 47) keeps the area's WORLD_MAN, so
         // the field's own number and row come in here.
+        let area_tables = piney_data::area::AreaTables::of(volume);
+        let flags = piney_data::area::AreaFlags::of(area_tables, &carry.state.save);
         let mut world_man = match scene.area {
-            kind::FIELD => carry.world_man.with_event_number(
-                piney_data::area::AreaTables::of(volume),
-                scene.field,
-                piney_data::area::flag71(&carry.state.save),
-                carry.state.save.u8(offset::CRISIS) != 0,
-            ),
-            _ => carry.world_man,
+            kind::FIELD => carry.world_man.with_event_number(area_tables, scene.field, flags),
+            _ => carry.world_man.in_dungeon(area_tables, scene.field, flags),
         };
         // WORLD_MAN::GO's defSE by the field type (a story map's too).
         let def_se = FieldDef::of(world_man.field_type).map_or(0xc000, |d| d.def_se);
@@ -518,7 +509,7 @@ impl World {
                 // (0x001a0700), else a new one. The story area is game.field.
                 match carry.maps.field.take() {
                     Some(field) => {
-                        world_man.hack = carry.world_man.hack;
+                        world_man = world_man.in_kept_field(volume, flags);
                         carry.state.main.field_rand = piney_data::dungeon::Rng::new(world_man.field_seed);
                         crate::area::map::Area::Field(field)
                     }
@@ -533,7 +524,7 @@ impl World {
                             &archive,
                             volume,
                             params,
-                            world_man.hack,
+                            Corruption::of(volume, world_man.hack, flags),
                             scene.server,
                             None,
                             &mut carry.state.main.field_rand,
@@ -570,6 +561,7 @@ impl World {
                             &world_man,
                             &scene,
                             crate::dungeon::bans_of(&carry.state.save),
+                            flags,
                             &mut carry.state.main.field_rand,
                         )?)
                     }
@@ -657,7 +649,6 @@ impl World {
             fades: Default::default(),
             count: 0,
             ctrl_done: false,
-            hold_to_attack: true,
             fx: Box::new(combat::NoFx),
             ambient_calls: Vec::new(),
             condition_fx: true,
@@ -1055,24 +1046,6 @@ impl World {
         self.count = frames;
     }
 
-    /// DX addition, not upstream: `Key::HoldToAttack`'s switch, handed
-    /// down every frame.
-    pub fn set_hold_to_attack(&mut self, on: bool) {
-        self.hold_to_attack = on;
-    }
-
-    /// DX addition, not upstream: `Key::PortalClearBonus`'s percent,
-    /// handed down every frame.
-    pub fn set_portal_clear_bonus_pct(&mut self, pct: i32) {
-        self.combat.portal_clear_bonus_pct = pct;
-    }
-
-    /// DX addition, not upstream: `Key::BenchedExpShare`'s percent,
-    /// handed down every frame.
-    pub fn set_bench_exp_pct(&mut self, pct: i32) {
-        self.combat.bench_exp_pct = pct;
-    }
-
     pub fn count(&self) -> u32 {
         self.count
     }
@@ -1160,6 +1133,13 @@ impl World {
         self.carry.scene
     }
 
+    /// Not the game's: the port's draw distance multiplier, written into
+    /// the one camera list every frame from the settings (the session's
+    /// frame). Exactly 1 is the game unchanged.
+    pub fn set_draw_distance(&mut self, k: f32) {
+        self.camera.list.set_reach(k);
+    }
+
     /// `ccThGameCtrl`'s step of the game over this frame.
     pub fn take_game_over(&mut self) -> Option<talk::OverStep> {
         self.game_over_step.take()
@@ -1197,6 +1177,12 @@ impl World {
     /// `ccSPC::Reboot` builds him, where he will start.
     pub fn kite(&self) -> Kite<'_> {
         Kite::of(&self.combat, self.start())
+    }
+
+    /// Not the game's: columns the picture shows past each side of its 512
+    /// ([`crate::camera::Sight::margin`]).
+    pub fn set_margin(&mut self, margin: u16) {
+        self.camera.margin = margin;
     }
 
     pub fn camera(&self) -> &Camera {
@@ -1279,6 +1265,12 @@ impl World {
 
     pub fn targeting(&self) -> &talk::Targeting {
         &self.targeting
+    }
+
+    /// A menu asked for as PERSONAL's button asks: `ccThGameCtrl` waits for
+    /// it to close.
+    pub fn wait_for_menu(&mut self) {
+        self.targeting.in_menu = true;
     }
 
     /// The field's menu closed: `ccThGameCtrl` idle, Kite free.
@@ -1483,6 +1475,33 @@ impl World {
         }
     }
 
+    /// Where the scene is, as the rules are told it.
+    pub fn rules_place(&self) -> Option<piney_rules::hook::Place> {
+        use crate::area::kind;
+        use piney_rules::hook::{AreaKey, Place};
+        let s = self.carry.scene;
+        let area = AreaKey { server: s.server, words: self.carry.world_man.words, field: s.field };
+        match s.area {
+            kind::TOWN => Some(Place::Town { server: s.server, town: s.town }),
+            kind::FIELD => Some(Place::Field { area }),
+            kind::DUNGEON => Some(Place::Floor { area, dungeon: s.dungeon, floor: s.floor }),
+            _ => None,
+        }
+    }
+
+    /// The party is somewhere else than when the player last could act, and
+    /// the player can: the place, and the one before. Kept whether or not a
+    /// rule listens, so one switched on hears of the next. Not on the frame a
+    /// change of scene is asked for, whose scene is the next one's already.
+    pub fn take_arrival(&mut self) -> Option<(piney_rules::hook::Place, Option<piney_rules::hook::Place>)> {
+        const PERSONAL: i32 = 11;
+        let at = self.rules_place().filter(|_| self.targeting.free && !self.scene_change_asked())?;
+        if self.carry.rule_place == Some(at) || !self.carry.state.may_operate(self.volume, PERSONAL) {
+            return None;
+        }
+        Some((at, self.carry.rule_place.replace(at)))
+    }
+
     /// The rules' hooks as a dungeon's room is set up: which dungeon and
     /// room for the view and for the hooks as it is left
     /// ([`crate::rules::Room`]); the view itself is finished by the entry
@@ -1584,10 +1603,27 @@ impl World {
             Some(crate::carry::AreaFile { stem: core.file.stem.clone(), written: core.written.clone() });
         self.carry.world_man = self.world_man_out();
         self.carry.camera = self.camera.statics();
+        self.rules_leave_field();
         self.keep_entries();
         let mut carry = self.carry;
         self.area.keep(&mut carry.maps);
         carry
+    }
+
+    /// The rules' hook as a field the player could act in is left for
+    /// another scene: what still stands of what its setters placed.
+    fn rules_leave_field(&mut self) {
+        use piney_rules::hook::{FieldLeft, Place};
+        use piney_rules::{Hook, HookKind};
+        let s = self.carry.scene;
+        let Some(Place::Field { area }) = self.carry.rule_place else { return };
+        let left = (s.area_prev, s.field_prev) == (crate::area::kind::FIELD, area.field) && s.changed();
+        if !left || !self.combat.started || !self.carry.state.rules.listening(HookKind::FieldLeft) {
+            return;
+        }
+        let hook = Hook::FieldLeft(FieldLeft { area, standing: crate::rules::standing(&self.combat.ctrl) });
+        let state = &mut self.carry.state;
+        state.rules.tell(self.volume, &hook, &mut state.save);
     }
 
     /// One game frame.
@@ -1682,6 +1718,7 @@ impl World {
     /// ([`World::step_into`], `ccThCamera` 40 on).
     pub fn step_game_ctrl(&mut self, pad: &Pad) {
         self.targeting.map_test = false;
+        self.targeting.free = false;
         if let Phase::Play(f) = self.phase
             && f >= 1
             && !self.asleep
@@ -1755,19 +1792,12 @@ impl World {
             cands.push(cmnd(CharId::Scene(i), i));
         }
         cast.cmnds(kc.pos, &mut cands);
-        let pushed = |at: usize, default: u16| {
-            let b = self.carry.state.save.i16(at) as u16;
-            let b = if b == 0 { default } else { b };
-            pad.push.bits() & u32::from(b) != 0
+        let assigned = |at: usize, default: u16| match self.carry.state.save.i16(at) as u16 {
+            0 => u32::from(default),
+            b => u32::from(b),
         };
-        // DX addition, not upstream: the same button, held long enough to
-        // auto-repeat, gated behind `Key::HoldToAttack` so it does nothing
-        // at all with the setting off.
-        let pushed_repeat = |at: usize, default: u16| {
-            let b = self.carry.state.save.i16(at) as u16;
-            let b = if b == 0 { default } else { b };
-            self.hold_to_attack && pad.repeat.bits() & u32::from(b) != 0
-        };
+        let pushed = |at: usize, default: u16| pad.push.bits() & assigned(at, default) != 0;
+        let action_held = pad.direct.bits() & assigned(offset::ASSIGN_PAD_ACTION, crate::DEFAULT_ACTION) != 0;
         let m = self.menu_view;
         let kite_cond = talk::Cond::from_shorts(&kc.cond.v);
         let input = talk::Input {
@@ -1775,7 +1805,6 @@ impl World {
             // checkCameraType(): activeCamPtr->type.
             eye: self.camera.list.active().kind == crate::camera::kind::EYE,
             action: pushed(offset::ASSIGN_PAD_ACTION, crate::DEFAULT_ACTION),
-            action_repeat: pushed_repeat(offset::ASSIGN_PAD_ACTION, crate::DEFAULT_ACTION),
             personal: pushed(offset::ASSIGN_PAD_ACTION + 2, B::TRIANGLE.bits() as u16),
             chat: pushed(offset::ASSIGN_PAD_ACTION + 4, B::SQUARE.bits() as u16),
             option: pushed(offset::ASSIGN_PAD_ACTION + 6, B::START.bits() as u16),
@@ -1838,6 +1867,7 @@ impl World {
             area: self.carry.scene.area,
             kite: k,
             volume: self.volume,
+            action_held,
         };
         let out = self.targeting.frame(&leader, &mut cands, &input, &battle, &mut game, &mut host);
         self.combat.battle = game;
@@ -2025,7 +2055,34 @@ impl World {
     /// `target` with skill `sid`; the save's infection rises, and the drops
     /// come back.
     pub fn data_drain(&mut self, target: usize, sid: i32) -> piney_battle::rules::drain::Drain {
-        self.combat.data_drain(&mut self.carry.state.main.gens, target, sid, &mut self.carry.state.save)
+        let from = self.infection();
+        let d = self.combat.data_drain(&mut self.carry.state.main.gens, target, sid, &mut self.carry.state.save);
+        self.rules_infection(from, piney_rules::hook::InfectedBy::Drain { skill: sid });
+        d
+    }
+
+    /// `saveData.erosion`: Kite's infection, 0 to 100.
+    fn infection(&self) -> i16 {
+        self.carry.state.save.i16(piney_battle::rules::exp::SAVE_EROSION)
+    }
+
+    /// The rules' hook as Kite's infection has moved from `from`.
+    fn rules_infection(&mut self, from: i16, by: piney_rules::hook::InfectedBy) {
+        use piney_rules::{Action, Hook, HookKind, hook::InfectionMoved};
+        let to = self.infection().into();
+        let state = &mut self.carry.state;
+        if !state.rules.listening(HookKind::InfectionMoved) {
+            return;
+        }
+        let hook = Hook::InfectionMoved(InfectionMoved { from: from.into(), to, by });
+        for a in state.rules.hook(self.volume, &hook, &mut state.save) {
+            match a {
+                Action::Infection(n) => {
+                    state.save.set_i16(piney_battle::rules::exp::SAVE_EROSION, n.clamp(0, 100) as i16);
+                }
+                a => tracing::warn!("{a:?} is not taken at InfectionMoved"),
+            }
+        }
     }
 
     /// `ccThDrainEnemy`'s enemy for Data Drain's movie: the look of the
@@ -2038,8 +2095,9 @@ impl World {
     }
 
     /// `StreamMenu`'s `ccThStrParty`: the party members in the slots
-    /// `flags`'s bits 0-2 name, each with its file and `charTbl` row.
-    pub fn str_party(&self, flags: i16) -> crate::chara::foe::StrParty {
+    /// `flags`'s bits 0-2 name, each with its file and `charTbl` row, over
+    /// stream `num`.
+    pub fn str_party(&self, flags: i16, num: i32) -> crate::chara::foe::StrParty {
         let c = &self.combat;
         let mut members = Vec::new();
         for k in 0..3 {
@@ -2051,7 +2109,7 @@ impl World {
                 members.push((a.ch.body.file.clone(), id));
             }
         }
-        crate::chara::foe::StrParty::new(&members)
+        crate::chara::foe::StrParty::new(&members, self.volume, num)
     }
 
     /// Data Drain's side effect on the party ([`Combat::drain_side_effect`]).
@@ -2264,14 +2322,14 @@ impl World {
         // The copy nearest the player (ccTransPosFW2LW).
         let pos = piney_battle::party::kite::fw2lw(&bounds, player, c.pos);
         let h = c.base().height;
-        let ws = &self.camera.world_screen;
+        let sight = self.camera.sight();
         let first = self.volume.first();
         let on_screen = |z: F| {
-            let t = crate::chara::char::calc_tag_pos(ws, pos, [0, 0, z, 0], 0)?;
+            let t = crate::chara::char::calc_tag_pos(sight, pos, [0, 0, z, 0], 0)?;
             (t.2 != 0).then_some((t.0, t.1))
         };
         let tag = on_screen(ee::mul(h, self.cursor_height()));
-        let (bar_res, bar) = crate::chara::char::life_bar_pos(ws, pos, h, first);
+        let (bar_res, bar) = crate::chara::char::life_bar_pos(sight, pos, h, first);
         // Where Japan's first two hang "broken" and the protect's word.
         let marks = match self.volume.revision() {
             Revision::InfJp => [0x42f0_0000, 0x4348_0000].map(on_screen),
@@ -2392,7 +2450,7 @@ impl World {
     pub fn tag_pos(&self, id: CharId, scale: F, mode: i32) -> Option<(i32, i32, i32)> {
         let (pos, height) = self.char_place(id)?;
         let off = [0, 0, ee::mul(height, scale), 0];
-        crate::chara::char::calc_tag_pos(&self.camera.world_screen, pos, off, mode)
+        crate::chara::char::calc_tag_pos(self.camera.sight(), pos, off, mode)
     }
 
     /// What `ccChatMsg::Disp` asks of a speaker: `ccCheckTarget(c)`, and
@@ -2571,14 +2629,22 @@ impl World {
     /// One frame of `player_skill`: with no skill of Kite's running
     /// (`ccSkillCheck(plw)` 0), the pad's push against the save's confirm
     /// button (+0x840e) sets `plAttack` and asks `ccSkillRequest(plw,
-    /// cmndTarget, 1)`.
-    pub fn player_skill_step(&mut self, push: u32, menu: &mut piney_battle::evparty::SkillMenu) {
+    /// cmndTarget, 1)`. The rules are asked of that button too.
+    pub fn player_skill_step(&mut self, pad: &Pad, menu: &mut piney_battle::evparty::SkillMenu) {
         let c = &self.combat;
         let Some(k) = c.kite else { return };
         let act = c.scene.chars[k].spc_char.act_num;
         let check = c.skills.borrow().check(&c.data.t, &c.scene, k, act);
-        let ok = self.carry.state.save.i16(offset::ASSIGN_PAD_ACTION + 0xa);
-        let step = piney_battle::evparty::player_skill_step(check, push, ok);
+        let ok = self.carry.state.save.i16(offset::ASSIGN_PAD_OK);
+        let button = i32::from(ok) as u32;
+        let press = crate::rules::Press {
+            pushed: pad.push.bits() & button != 0,
+            held: pad.direct.bits() & button != 0,
+            target: self.targeting.target.and_then(|t| Some((t, c.scene.chars[c.scene_of(t)?].ty() as u32))),
+            in_battle: c.battle.in_battle != 0,
+        };
+        let pushed = crate::rules::action_button(&self.combat, &mut self.carry.state, press);
+        let step = piney_battle::evparty::player_skill_step(check, if pushed { button } else { 0 }, ok);
         if piney_battle::evparty::player_skill_apply(menu, step) {
             let t = self.command_target();
             self.combat.skill_request(&mut self.carry.state.main.gens, k, t, 1);
@@ -2771,7 +2837,7 @@ impl World {
             let cancel = self.carry.state.save.assign_pad_cancel();
             // An open menu keeps L2 from the camera, but in the saddle from
             // America's Mutation on (`pgRideFlag`, MUT main 0x00160e38).
-            let idle = !self.menu_open || self.volume.later() && self.pg_ride();
+            let idle = !self.menu_open || self.volume.after_japan() && self.pg_ride();
             self.camera.main(&cpad, cancel, heading, idle, wiped, &mut mode);
             self.carry.state.save.set_u8(offset::CAMERA_MODE, mode as u8);
             // A leaver's task wakes to its exit (set by an earlier frame's
@@ -2788,7 +2854,7 @@ impl World {
         let to_screen = draw::screen(&self.camera.world_screen);
         // WORLD_MAN::GO's shadow packets, the area's distant light their
         // direction (SetLightDirection, copied at GO), sysLayer's view.
-        ctx.layers.shadows = draw::go_shadows(&self.area.core().lights, &self.camera.world_screen);
+        ctx.layers.shadows = draw::go_shadows(&self.area.core().lights, self.camera.sight());
         self.fx.set_fog(self.area.core().lights.fog);
         self.draw_cast(ctx, to_screen, awake);
         self.with_fx_view(|fx, view| fx.draw(view, ctx));
@@ -2947,11 +3013,13 @@ impl World {
         // on the one registry and party, as in a town.
         let before = self.carry.gcmn.spcs.party();
         x.spcs = Some(&mut self.carry.gcmn.spcs);
+        x.rules = Some(&mut self.carry.state.rules);
         let first = self.combat.shows.len();
         let done = self.combat.frame_to_entry(&mut x);
         drop(x);
         cast.entry_slot(self, fades);
         if let Some(done) = done {
+            let infection = self.infection();
             let mut x = tasks(
                 &mut *self.area,
                 &mut self.camera,
@@ -2962,7 +3030,12 @@ impl World {
             );
             x.spcs = Some(&mut self.carry.gcmn.spcs);
             x.own = Some(&*cast);
+            x.rules = Some(&mut self.carry.state.rules);
             self.combat.frame_from_entry(&mut x, self.fx.tasks(), done, &mut self.carry.run_exp);
+            drop(x);
+            if self.infection() != infection {
+                self.rules_infection(infection, piney_rules::hook::InfectedBy::Felled);
+            }
         }
         // Kite's effTransfers, asked of the game too.
         let transfers = self.combat.shows[first..]
@@ -3462,7 +3535,7 @@ impl World {
         if awake {
             let trails = self.combat.cast.actors.values().filter(|a| party(a) && !asleep(a));
             for w in trails.filter_map(|a| a.weapon.as_ref()) {
-                w.send(&mut ctx.layers, &self.camera.world_screen);
+                w.send(&mut ctx.layers, self.camera.sight());
             }
         }
         self.cast.draw(self, ctx, to_screen, &lit.npc_list());
@@ -3477,8 +3550,8 @@ impl World {
         // last frame's picture over the view (the task outlives the boss).
         if let Some(r) = self.combat.boss.as_ref().and_then(|r| r.reflex) {
             let s = piney_desktop::draw::noiz::Sampling::reflex(r.scale, r.turn, r.abgr);
-            let view = piney_desktop::draw::noiz::EffView::sys();
-            ctx.layers.prepend(piney_battle::boss::blur::LAYER, vec![piney_render::Cmd::Prim(s.prim_in(&view))]);
+            let view = piney_desktop::draw::noiz::EffView::sys(self.volume);
+            ctx.layers.prepend(piney_battle::boss::blur::LAYER, vec![piney_render::Cmd::Prim(s.prim(&view))]);
         }
         let Some(run) = self.combat.boss.as_ref().filter(|r| !r.exit) else { return };
         let lights = &self.area.core().lights;
@@ -3603,7 +3676,7 @@ impl World {
         if !cinema.is_empty() {
             ctx.layers.prepend(crate::combat::cinema::CINEMA_LAYER, cinema);
         }
-        if let Some(cmd) = trail_packet(&run.trail.0, &self.camera.world_screen) {
+        if let Some(cmd) = trail_packet(&run.trail.0, self.camera.sight()) {
             ctx.layers.sorted(draw::EFF_LAYER, f32::from_bits(run.trail.1), cmd);
         }
         for &(time, pos, dirc, place) in &run.waves {
@@ -4393,6 +4466,8 @@ struct CtrlHost<'a> {
     area: i32,
     kite: usize,
     volume: piney_data::volume::Volume,
+    /// The action button is down.
+    action_held: bool,
 }
 
 impl talk::Host for CtrlHost<'_> {
@@ -4407,6 +4482,13 @@ impl talk::Host for CtrlHost<'_> {
     fn skill_request(&mut self, who: CharId) {
         let t = self.combat.scene_of(who);
         self.combat.skill_request(&mut self.save.main.gens, self.kite, t, 1);
+    }
+    fn action_button(&mut self, pushed: bool, target: Option<(CharId, u32)>, in_battle: bool) -> bool {
+        if !self.save.may_operate(self.volume, 9) {
+            return pushed;
+        }
+        let press = crate::rules::Press { pushed, held: self.action_held, target, in_battle };
+        crate::rules::action_button(self.combat, self.save, press)
     }
     fn recovery(&mut self) {
         let mut reqs = std::mem::take(&mut self.combat.recovery);
@@ -4481,6 +4563,7 @@ fn tasks<'a>(
         spc,
         gens,
         own: None,
+        rules: None,
     }
 }
 
@@ -4586,7 +4669,10 @@ fn reverse_packet() -> piney_render::Cmd {
 /// A vertex with ADC set draws no triangle: each strip's first pair, and
 /// (`MakePacket`) one behind the eye or more than 640 x 576 pixels off the
 /// display's corner; so the strip goes as the triangles it draws.
-pub(crate) fn trail_packet(strip: &[crate::sky::lattice::StripVertex], ws: &[V4; 4]) -> Option<piney_render::Cmd> {
+pub(crate) fn trail_packet(
+    strip: &[crate::sky::lattice::StripVertex],
+    sight: crate::camera::Sight,
+) -> Option<piney_render::Cmd> {
     use piney_desktop::draw::view::{XYOFFSET_X, XYOFFSET_Y};
     use piney_render::{
         AlphaFail, AlphaTest, Blend, Cmd, Compare, Depth, DrawState, Prim, PrimKind, Rgba, Scissor, Vertex, ZTest,
@@ -4605,11 +4691,11 @@ pub(crate) fn trail_packet(strip: &[crate::sky::lattice::StripVertex], ws: &[V4;
     let verts: Vec<(Vertex, bool)> = strip
         .iter()
         .map(|v| {
-            let p = ee::rot_trans_pers(ws, v.pos);
+            let p = ee::rot_trans_pers(sight.world_screen, v.pos);
             let (dx, dy) = (p[0].wrapping_sub(XYOFFSET_X), p[1].wrapping_sub(XYOFFSET_Y));
             // MakePacket's own clip: z negative, or more than 640 x 576
             // pixels off the offset (XYOFFSET, the display's corner).
-            let off = p[2] < 0 || dx.abs() > 10240 || dy.abs() > 9216;
+            let off = p[2] < 0 || dx.abs() > 10240 + 16 * i32::from(sight.margin) || dy.abs() > 9216;
             let vx =
                 Vertex { x: dx as f32 / 16.0, y: dy as f32 / 16.0, z: p[2] as u32, u: 0.0, v: 0.0, rgba: Rgba(v.rgba) };
             (vx, v.restart || off)

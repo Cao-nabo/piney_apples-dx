@@ -707,13 +707,13 @@ pub fn load_done(volume: Volume) -> u32 {
 }
 
 /// The input hold after a save's result sound, in `SaveMenu` and the
-/// Recorder's `RecordMenu`: 10 frames, but from Mutation on 0 unless
+/// Recorder's `RecordMenu`: 10 frames, but from America's Mutation on 0 unless
 /// `game.pauseFlag` is set or a controller is in port 1 (MUT main 0x0016fb1c,
 /// gcmn 0x00577a8c). On Mutation `pauseFlag` is 0 while either menu runs
 /// (a game over sets it and closes the menus, and `MainProccess` clears it
 /// in the call that sets it); from Outbreak the index's read leaves it set.
 pub fn saved_hold(sys: &SaveSys, pad: &piney_input::Pad) -> i16 {
-    if !sys.volume.later() || sys.pause || !pad.unplugged { 10 } else { 0 }
+    if !sys.volume.after_japan() || sys.pause || !pad.unplugged { 10 } else { 0 }
 }
 
 /// The volume CONVERT reads: `volumeNum - 1`, Infection when that is not
@@ -848,7 +848,7 @@ mod tests {
         let root = test_card("told");
         let mut hub = piney_events::Events::default();
         hub.attach(Box::new(Quiet));
-        let frame = hub.listen();
+        let frame = hub.listen(false);
         save_to(&root, Volume::Mut, 2, &SaveData::new());
         assert_eq!(frame.finish(), vec![piney_events::Event::Saved { slot: 2 }]);
         let _ = std::fs::remove_dir_all(&root);

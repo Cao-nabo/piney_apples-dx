@@ -180,6 +180,7 @@ impl KiteRun {
             spc: &mut self.spc,
             gens: &mut self.gens,
             own: None,
+            rules: None,
         };
         self.combat.frame(&mut x, &mut NoFx, &mut self.run_exp);
         self.qualified = x.hits.attribute_qualified();

@@ -2,8 +2,8 @@
 title: The two renderers, Classic and Modern
 status: partial
 volumes: all
-covers: piney_render::Renderer, piney_render::ModelDraw::finest, piney_render::canvas (Canvas, Step, Draw, Shape, Call, Written, Textures, shadow), piney_render::canvas::pixel (Stage, PipeKey, Params, Carried, pixel.wgsl), piney_render::buffer::Growing, piney-render-classic (Gs, convert), piney-render-modern (Modern, Meshes, mesh.wgsl, prim.wgsl), piney_game::render::Kind, the renderer settings row, session::tests::two_renderers, session::tests::frame_times
-worklog: 706, 716, 717
+covers: piney_render::Renderer, piney_render::ModelDraw::finest, piney_render::canvas (Canvas, Step, Draw, Shape, Call, Written, Textures, shadow), piney_render::canvas::pixel (Stage, PipeKey, Params, Carried, pixel.wgsl), piney_render::buffer::Growing, piney-render-classic (Gs, convert), piney-render-modern (Modern, Meshes, round::Sides, mesh.wgsl, prim.wgsl), piney_game::render::Kind, the renderer and rounder_characters settings rows, session::tests::two_renderers, session::tests::rounder, session::tests::frame_times
+worklog: 706, 716, 717, 769, 770, 771, 775, 776, 783
 ---
 
 # The two renderers, Classic and Modern
@@ -13,8 +13,8 @@ in order ([the model draw path](../engine/render.md)). `--renderer classic` or
 `modern` picks which one draws it; Classic is the default. Both give the same
 picture, Classic by working every vertex out on the CPU as VU1 did, Modern by
 keeping the meshes on the graphics card and running VU1's programs there; the
-one exception is Mac Anu's light copies (below). Nothing a renderer does goes
-back into the game.
+exceptions are Mac Anu's light copies and, when asked for, rounder characters
+(both below). Nothing a renderer does goes back into the game.
 
 | crate | what it holds |
 | --- | --- |
@@ -45,6 +45,63 @@ The canvas's own buffers are kept from frame to frame: a copy's texture serves
 the next frame when its size is the same and the copy fills it, and all of a
 frame's shadow passes read one uniform buffer and one polygon buffer.
 
+A texture may have a player's picture in its place, or itself enlarged
+([textures.md](textures.md)). The draw is resolved as ever, in the texture's
+own size; only the texture bound, its sampler and, for the 2D art the game reads
+unfiltered, where in a pixel it is read are others.
+
+## The picture on the window
+
+`Presenter` puts either renderer's frame buffer on the window. How it reads
+it depends on how many of the buffer's pixels a window pixel covers:
+
+| | read as |
+| --- | --- |
+| one or fewer | sharp bilinear: each pixel a solid block, only the seams blended |
+| more than one | the mean of all it covers, each by how much of it is covered |
+
+So a render scale past the window's own size is the port's anti-aliasing.
+At 4 in a 1024 x 896 window every window pixel is the mean of four, at 8 of
+sixteen, and it smooths every edge there is: a triangle's, one the alpha test
+cuts out of a texture, and a shadow's. The two rules agree at one pixel to
+one, and a scale up to the window's size looks as it did.
+
+Multisampling was weighed and left out: it smooths triangles' edges only.
+What the alpha test cuts out of a texture would stay stepped, and the
+frame-buffer copies and shadow packets, which read the picture and its Z
+half way through a frame, would each need it resolved first.
+
+## Smooth far textures
+
+Not the game's, and off unless asked (`smooth_far_textures`). The PS2 reads
+every texture at its full size however far off it is
+([texture filtering](../engine/render.md)), so the far end of a floor picks
+a few of its texels a pixel and shimmers as the camera moves. With the
+setting on a model's texture is sent with its smaller levels, and is read
+between two of them, up to 16 times along a slant:
+
+- the disc's own first: fields, dungeons and weapons carry two or three;
+- then the mean of each 2x2 texels, down to 1x1
+  (`piney_data::texture::mip_chain`), for towns and the rest.
+
+What the EE draws itself (the HUD, the text, the effects) and the
+frame-buffer copies are read as before. The files' textures take a third
+more memory.
+
+`smooth_far_measured` compares it with the same frame drawn at 8 times the
+size and averaged down, over the 20 places of the timing test. Of the pixels
+it changes, the mean of a channel's distance from that picture:
+
+| | the game's | smooth |
+| --- | --- | --- |
+| a dungeon | 3.74 | 3.26 |
+| a field | 3.86 | 3.54 |
+| Mac Anu | 5.97 | 5.56 |
+| Carmina Gadelica | 12.24 | 10.58 |
+| Corbenik's third form | 5.04 | 3.65 |
+
+All 20 come closer, by 7 to 28 %.
+
 ## What Modern keeps on the GPU
 
 | buffer | holds | sent |
@@ -54,7 +111,7 @@ frame's shadow passes read one uniform buffer and one polygon buffer.
 | mesh influences | 20 bytes: a skin vertex in one bone's space, its normal, node and weight | once |
 | matrices | each model's: to the screen, its nodes', and when lit the nodes' into the object's space | every frame |
 | objects | each model's lights and depth fog | every frame |
-| mesh draws | 64 bytes a draw: where its mesh and matrices are, its pixel word, fog, alpha, UV scroll | every frame |
+| mesh draws | 64 bytes a draw: where its mesh and matrices are, its pixel word, fog, alpha, UV scroll, pieces a side | every frame |
 | written vertices | meshes the EE wrote over this frame | every frame |
 | prim vertices, prims | the EE's own primitives as it sent them | every frame |
 
@@ -91,6 +148,40 @@ game did, and Modern takes the full model's meshes under the same draw
 (`ModelDraw::finest`). There is no other lighter copy of anything on the discs.
 It hardly shows: walking south from the gate, the two renderers' pictures are
 as close as anywhere else.
+
+## Rounder characters
+
+Not the game's, and off unless asked (`rounder_characters`); Classic draws the
+same with it on. The discs have one model a character, for the fields and the
+cut scenes alike, so there is no finer one to draw. Modern makes the ones there
+are rounder: every triangle of a lit body (a bone's or a skin's mesh) becomes a
+cubic patch, its sides bent to stand square to the normals stored at its
+corners (Vlachos and others, "Curved PN Triangles", 2001). `mesh.wgsl` does it
+in the vertex stage, after the bones: the patch is drawn as n x n triangles,
+their STs shared out evenly and their light worked out at every new corner.
+
+- A side bends only where the triangles on both sides of it have the same
+  normals at its ends, or opposite ones (a cloak drawn once for each face). A
+  hard edge, a hem and the seam to another model stay straight, so no gap
+  opens between two triangles (`piney_render_modern::round`, worked out on a
+  mesh's first draw, a bit a corner in the mesh corners). Vertices are at one
+  place when they follow the same nodes by the same weights. On each of the
+  eight discs 91 or 92 % of the bodies' sides bend (`sides_that_bend`).
+- It leaves its chord at a slope of no more than a half at either end.
+- A new corner moves on the picture only: its depth is that of its place on
+  the flat triangle, so what lies over what is as in the game, and an arm that
+  swells does not come through the plate on it.
+- n is 1 to 5, the square root of a fifth of the pixels a middling side of the
+  model covers, by its distance and the render scale: a body far off costs
+  what it did.
+- A triangle partly outside the view is dropped or cut as before, by its flat
+  corners.
+
+At twice the PS2's size the bodies of the timing test's 20 places take two to
+four times the vertices, 112,000 at the most, and cover 0.5 to 3 % more pixels
+(`rounder_measured`). `rounder_characters_have_no_gaps` draws a town's and a
+field's alone: no more of what is behind shows through than before, and with
+the setting off again the picture is the game's to the byte.
 
 ## How close the pictures are
 
@@ -132,6 +223,16 @@ same 20 places, 300 frames each, the median of each:
 Modern takes between a third and a fifteenth of Classic's time. A scene's first
 frame is its slowest, 15 to 66 ms on the CPU driver against 8 to 46: that is
 when the meshes are sent and the pipelines made.
+
+By draw distance, the harder of the two fields, the median of 120 frames
+(`PINEY_REACH=N`; the step is the same game's, and draws more):
+
+| | draws | step | Classic's encode | Modern's encode |
+| --- | --- | --- | --- | --- |
+| 100 % | 451 | 1.5 ms | 1.9 ms | 0.6 ms |
+| 150 % | 728 | 2.0 ms | 3.5 ms | 1.0 ms |
+| 200 % | 1,103 | 2.4 ms | 5.9 ms | 1.3 ms |
+| 300 % | 2,166 | 3.2 ms | 8.0 ms | 2.3 ms |
 
 ## The checks
 

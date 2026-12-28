@@ -21,7 +21,7 @@ use piney_battle::geom::M4;
 use piney_battle::param::cond;
 use piney_battle::tables::Tables;
 use piney_data::archive::Archive;
-use piney_data::cc::FadeBox;
+use piney_data::cc::{FREEZE_DIST, FadeBox};
 use piney_data::names;
 use piney_data::tables::types::GimmickTable;
 use piney_data::volume::Volume;
@@ -31,7 +31,7 @@ use piney_desktop::draw::layers::Layers;
 use piney_render::Fog;
 
 use crate::chara::body::Body;
-use crate::chara::char::CharFade;
+use crate::chara::char::Faded;
 use crate::chara::kite::light_matrix;
 use crate::chara::pose::Play;
 use crate::draw::{self, CHAR_LAYER, Draw, EFF_LAYER, Target};
@@ -493,7 +493,7 @@ impl DrainEnemy {
 /// `->deg[1]`), the eye view (`checkCameraType() == 1`), the map's bounds
 /// (`WORLD_MAN`'s: a field or dungeon 0..48000) and whether this is a town
 /// (`game.area` 0).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Camera {
     pub player: V4,
     pub cam: V4,
@@ -501,6 +501,8 @@ pub struct Camera {
     pub eye: bool,
     pub bounds: [F; 4],
     pub town: bool,
+    /// Not the game's: the port's draw distance, 1 the game's own.
+    pub reach: f32,
     /// The disc's volume: its code's square root.
     pub volume: piney_data::volume::Volume,
 }
@@ -512,15 +514,8 @@ impl Camera {
     }
 
     /// `ccGetCameraTransparency(pos, width, height, far, fade, &hide)`.
-    pub fn transparency(&self, pos: V4, width: F, height: F, far: F, fade: F, hide: &mut bool) -> F {
-        camera_transparency(
-            self.volume,
-            self.w2p(pos),
-            self.w2p(self.cam),
-            self.deg1,
-            FadeBox { width, height, far, fade },
-            hide,
-        )
+    pub fn transparency(&self, pos: V4, b: FadeBox, hide: &mut bool) -> F {
+        camera_transparency(self.volume, self.w2p(pos), self.w2p(self.cam), self.deg1, b, hide)
     }
 
     /// The five-argument `ccGetCameraTransparency(pos, width, height, far,
@@ -528,7 +523,7 @@ impl Camera {
     /// `ccMagicCircle::main` (0, 0, 7000, 600) and `dispEnemy`'s second
     /// model (width, height, 7000, 600) ask.
     pub fn transparency5(&self, pos: V4, width: F, height: F, far: F, fade: F) -> F {
-        self.transparency(pos, width, height, far, fade, &mut false)
+        self.transparency(pos, FadeBox { width, height, far, fade }, &mut false)
     }
 
     /// `ccChar::Draw`'s far end and fade by `game.area`.
@@ -655,9 +650,12 @@ pub fn char_draw_parts(p: &DrawState, a: &mut AffectState, camera: &Camera) -> C
     let DrawState { dead, condition_num, tint, pos, width, height, set_transparency, trans_dist, hit_attribute } = *p;
     let blend = char_blend(dead, condition_num, tint, a);
     let (far, fade) = camera.fade();
-    let f = CharFade::by_camera(camera.volume, set_transparency, !trans_dist || camera.eye, |hide| {
-        camera.transparency(pos, width, height, far, fade, hide)
-    });
+    let (whole, b) = (!trans_dist || camera.eye, FadeBox { width, height, far, fade });
+    // Over by where the game stops them: none is seen standing still.
+    let boxes = [b, b.scaled(camera.reach).over_by(FREEZE_DIST)];
+    let f =
+        Faded::by_camera(camera.volume, set_transparency, whole, boxes, |b, hide| camera.transparency(pos, b, hide))
+            .seen;
     let (transparency, drawn) = (f.transparency, f.drawn);
     let shadow_alpha = ((ee::to_int(ee::mul(0x4380_0000, f.shadow)).wrapping_add(1)) >> 1) as u8;
     CharDraw {
@@ -820,8 +818,9 @@ pub fn eff_pat_num(file: &SceneFile, name: &str) -> Result<u16> {
 
 // ccThStrParty --------------------------------------------------------------------------
 
-/// `spcAnmTbl` (gcmn 0x00651890): each `charTbl` row's stream pose.
-pub const SPC_ANM: [&str; 18] = [
+/// `spcAnmTbl` (gcmn 0x00651890): each `charTbl` row's stream pose, the
+/// last three from Mutation on (MUT gcmn 0x00682570).
+pub const SPC_ANM: [&str; 21] = [
     names::ANM_CTU1NUT2,
     names::ANM_CBU3NUT2,
     names::ANM_CBU4NUT2,
@@ -840,6 +839,9 @@ pub const SPC_ANM: [&str; 18] = [
     names::ANM_CHB1NUT2,
     names::ANM_CWM4NUT2,
     names::ANM_CWM2NUT2,
+    names::ANM_CWM5NUT2,
+    names::ANM_CHA3NUT2,
+    names::ANM_CTU4NUT2,
 ];
 
 /// `spcDmyTbl` (0x006518d8): where the members stand in the stream.
@@ -855,11 +857,55 @@ pub const SPC_DMY: [&str; 3] = [names::OBJ_DMY_SPC0, names::OBJ_DMY_SPC1, names:
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct StrParty {
     members: Vec<(Model, Play)>,
+    of: StrPartyOf,
+    /// The task's first parameter: 1 until `StreamMenu` takes them off.
+    shown: bool,
+}
+
+/// The streams that do more with the members.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum StrPartyOf {
+    Any,
+    /// Gorre's 71, from Japan's Vol. 3 on.
+    Gorre,
+    /// Tarvos's 103, from America's Mutation on.
+    Tarvos,
+}
+
+impl StrPartyOf {
+    fn stream(volume: Volume, num: i32) -> StrPartyOf {
+        match num {
+            71 if volume.after_inf() => StrPartyOf::Gorre,
+            103 if volume.later() => StrPartyOf::Tarvos,
+            _ => StrPartyOf::Any,
+        }
+    }
+
+    /// The stream's frame from which the members are gone: Gorre's as
+    /// `StreamMenu` sees it, Tarvos's two breaths after 500.
+    fn gone_from(self) -> Option<u32> {
+        match self {
+            StrPartyOf::Any => None,
+            StrPartyOf::Gorre => Some(450),
+            StrPartyOf::Tarvos => Some(502),
+        }
+    }
+}
+
+/// Stream 103's member at the stream's `frame` (MUT gcmn 0x005900c0):
+/// drawn out along its z, from 0.4 at 70 to whole at 100, and in a blend
+/// of `0x103090`, 80 percent until 410 and none from 450.
+fn tarvos_member(frame: u32) -> (f32, FogBlend) {
+    let f = frame as f32;
+    let long = ((f - 70.0).max(0.0) * 2.0 + 40.0).min(100.0) / 100.0;
+    let rate = 80.0 - 2.0 * (f - 410.0).clamp(0.0, 40.0);
+    (long, FogBlend { rate: rate.to_bits(), colour: 0x10_3090 })
 }
 
 impl StrParty {
-    /// The task's start: `members` each (file, `charTbl` row).
-    pub fn new(members: &[(Keyed<SceneFile>, i32)]) -> StrParty {
+    /// The task's start over stream `num`: `members` each (file, `charTbl`
+    /// row).
+    pub fn new(members: &[(Keyed<SceneFile>, i32)], volume: Volume, num: i32) -> StrParty {
         let mut out = Vec::new();
         for (file, id) in members {
             let Ok(model) = Model::new(file.clone(), names::CMP_TRALL) else { continue };
@@ -868,30 +914,43 @@ impl StrParty {
             play.forward(&model.body.file);
             out.push((model, play));
         }
-        StrParty { members: out }
+        StrParty { members: out, of: StrPartyOf::stream(volume, num), shown: true }
     }
 
-    /// One frame: each member at its dummy (`dummy(name)`, the stream's
+    /// `StreamMenu`'s look at the frame the scene draws (`ccGetStreamFrame`).
+    pub fn at_frame(&mut self, frame: u32) {
+        self.shown &= self.of.gone_from().is_none_or(|gone| frame < gone);
+    }
+
+    /// One frame, `frame` the scene's next (`ccGetStreamFrame` once it has
+    /// drawn): each member at its dummy (`dummy(name)`, the stream's
     /// `lwMatrix`), stepped and drawn; a member whose dummy the stream lacks
     /// is skipped.
     pub fn draw(
         &mut self,
-        layers: &mut Layers,
-        layer: i16,
-        to_screen: Mat4,
+        Target { layers, layer, to_screen }: Target,
+        frame: u32,
         lights: &dyn Fn(Mat4) -> piney_render::Lights,
         dummy: &dyn Fn(&str) -> Option<Mat4>,
     ) {
+        if !self.shown {
+            return;
+        }
+        let (long, blend) = match self.of {
+            StrPartyOf::Tarvos => tarvos_member(frame),
+            _ => (1.0, FogBlend::default()),
+        };
+        let long = Mat4::from_scale(glam::vec3(1.0, 1.0, long));
         for (k, (model, play)) in self.members.iter_mut().enumerate() {
             let Some(root) = SPC_DMY.get(k).and_then(|n| dummy(n)) else { continue };
             play.forward(&model.body.file);
             model.draw_with(
                 &mut Target { layers: &mut *layers, layer, to_screen },
                 play,
-                root,
+                root * long,
                 1.0,
                 Some(lights),
-                draw::Fogging::None,
+                blend.fog().into(),
             );
         }
     }
@@ -920,6 +979,23 @@ mod tests {
         let archive = Arc::new(Archive::new(iso.read_path("DATA/DATA.BIN").unwrap()).unwrap());
         let t = Tables::read(&mut iso).unwrap();
         Some(Disc { files: Files::new(archive), t })
+    }
+
+    /// Who leaves a stream early, and what Tarvos's member goes through.
+    #[test]
+    fn stream_members_by_the_frame() {
+        use StrPartyOf::*;
+        let of = StrPartyOf::stream;
+        assert_eq!([Volume::Inf, Volume::OutJp, Volume::Out].map(|v| of(v, 71)), [Any, Gorre, Gorre]);
+        assert_eq!([Volume::OutJp, Volume::Qua].map(|v| of(v, 103)), [Any, Tarvos]);
+        let rate = |f| f32::from_bits(tarvos_member(f).1.rate);
+        assert_eq!([0, 70, 85, 100, 300].map(|f| tarvos_member(f).0), [0.4, 0.4, 0.7, 1.0, 1.0]);
+        assert_eq!([0, 410, 430, 450, 600].map(rate), [80.0, 80.0, 40.0, 0.0, 0.0]);
+        let mut p = StrParty { members: Vec::new(), of: Gorre, shown: true };
+        p.at_frame(449);
+        assert!(p.shown);
+        p.at_frame(450);
+        assert!(!p.shown);
     }
 
     #[test]

@@ -1,8 +1,10 @@
-//! Not the game's: the colours of the items' names in the menus' lists, which
-//! the rules may give (piney-rules' `ItemNamed` hook, docs/port/rules.md).
+//! Not the game's: the colours of the items' names in the menus' lists and of
+//! the areas' words on the Chaos Gate's pages, which the rules may give
+//! (piney-rules' `ItemNamed` and `AreaNamed` hooks, docs/port/rules.md).
 
+use piney_battle::param::Elm;
 use piney_data::tables::kanji;
-use piney_rules::hook::{Item, ItemNamed, Wearer};
+use piney_rules::hook::{Adds, AreaKey, AreaNamed, Item, ItemNamed, Power, Wearer};
 use piney_rules::{Action, Hook, HookKind};
 
 use crate::ctrl::Ctx;
@@ -41,7 +43,7 @@ impl Names {
             let party = x.world.party.iter().flatten().map(|c| i32::from(c.id));
             wearers =
                 member.map_or_else(|| party.collect(), |id| vec![id]).into_iter().map(|id| wearer(x, id)).collect();
-            let kite = x.world.player().map_or(0, |c| c.id.max(0) as usize).min(17);
+            let kite = x.world.player().map_or(0, |c| x.member(c.id.into()));
             let carried = (0..ITEMS).map(|k| items::save_item(x.save, kite, k)).filter(|it| it.cat >= 0);
             bag = carried.map(|it| item(x, i32::from(it.cat), i32::from(it.id))).collect();
         }
@@ -76,6 +78,25 @@ impl Names {
     }
 }
 
+/// The colour a rule gives the area `words` make on the current server, on
+/// the gate's page `menu`; None for no such words, or no rule that has one.
+pub fn area_colour(x: &mut Ctx, menu: i16, words: [i32; 3]) -> Option<[u8; 3]> {
+    if words.iter().any(|&w| w < 0) || !x.save.rules.listening(HookKind::AreaNamed) {
+        return None;
+    }
+    let server = x.world.game.server;
+    let area = AreaKey { server, words, field: x.texts.words.event_number(words, server) };
+    let named = Hook::AreaNamed(AreaNamed { menu: menu.into(), area });
+    let mut colour = None;
+    for a in x.save.rules.hook(x.texts.volume, &named, &mut x.save.save) {
+        match a {
+            Action::Colour(rgb) => colour = Some(rgb),
+            a => tracing::warn!("{a:?} is not taken at AreaNamed"),
+        }
+    }
+    colour
+}
+
 /// `rgb` no brighter than the grey of `grey`, in its own hue: a name in it
 /// still looks out of use beside the grey ones.
 fn dimmed(rgb: [u8; 3], grey: u8) -> [u8; 3] {
@@ -94,6 +115,18 @@ fn item(x: &Ctx, cat: i32, id: i32) -> Item {
         level: row.filter(|_| equipment).and_then(|r| piney_battle::param::named_level(&r.comment[0])).unwrap_or(0),
         weight: if equipment { i32::from(x.texts.pers.equip_raw.level(cat, id)) } else { 0 },
         price: row.map_or(0, |r| r.price),
+        adds: if equipment { adds(x.texts.pers.equip_raw.elm(cat, id)) } else { Adds::default() },
+    }
+}
+
+fn adds(elm: Elm) -> Adds {
+    let [p_atk, p_def, p_hit, p_eva, m_atk, m_def, m_hit, m_eva, elements @ .., mind, body] = elm.map(i32::from);
+    Adds {
+        physical: Power { attack: p_atk, defence: p_def, accuracy: p_hit, evasion: p_eva },
+        magical: Power { attack: m_atk, defence: m_def, accuracy: m_hit, evasion: m_eva },
+        elements,
+        mind,
+        body,
     }
 }
 

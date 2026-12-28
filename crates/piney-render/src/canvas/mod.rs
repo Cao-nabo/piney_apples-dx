@@ -3,6 +3,7 @@
 //! commands here ([`Canvas::steps`]), works out their vertices its own way,
 //! and draws them in order ([`Canvas::draw`]).
 
+mod pictures;
 pub mod pixel;
 mod resolve;
 mod shadow;
@@ -12,10 +13,11 @@ use std::sync::Arc;
 
 use piney_data::archive::Archive;
 
+pub use pictures::read_png;
 pub use resolve::{Call, Draw, Shape, Step, Written};
-pub use textures::{TexKey, Textures, sampler_index};
+pub use textures::{TexKey, Textures};
 
-use crate::{Assets, Frame, Gpu, GpuHeap, Looks, Memory, Picture};
+use crate::{Assets, Frame, Gpu, GpuHeap, Looks, Memory, Picture, Pictures};
 use pixel::{DEPTH_FORMAT, TARGET_FORMAT};
 use resolve::{FrameCopy, Resolver};
 
@@ -39,6 +41,8 @@ pub struct Canvas {
     shadow: shadow::ShadowGpu,
     /// The last frame's [`Frame::field_mode`].
     field_mode: bool,
+    /// The last frame's [`Picture::wider`].
+    wider: f32,
     /// Not the GS's: the frame buffer this many times the frame's size each
     /// way ([`crate::Renderer::set_scale`]); the draws keep the frame's
     /// coordinates.
@@ -57,6 +61,7 @@ impl Canvas {
             copies: Vec::new(),
             shadow: shadow::ShadowGpu::new(&gpu, TARGET_FORMAT),
             field_mode: false,
+            wider: 1.0,
             scale: 1,
             looks: Looks::default(),
             assets,
@@ -68,7 +73,9 @@ impl Canvas {
     pub fn renew(&mut self, gpu: Gpu) {
         let none = Assets::new(self.assets.archive().clone());
         let assets = std::mem::replace(&mut self.assets, none);
-        *self = Canvas { scale: self.scale, looks: self.looks, ..Canvas::new(gpu, assets) };
+        let smooth_far = self.textures.smooth_far();
+        *self = Canvas { scale: self.scale, looks: std::mem::take(&mut self.looks), ..Canvas::new(gpu, assets) };
+        self.textures.set_smooth_far(smooth_far);
     }
 
     pub fn gpu(&self) -> &Gpu {
@@ -90,7 +97,20 @@ impl Canvas {
         self.scale = n.clamp(1, 8);
     }
 
+    pub fn set_smooth_far(&mut self, on: bool) {
+        self.textures.set_smooth_far(on);
+    }
+
+    pub fn set_pictures(&mut self, pictures: Pictures) {
+        self.assets.set_pictures(pictures);
+        self.textures.forget_pictures();
+    }
+
     pub fn set_looks(&mut self, looks: Looks) {
+        if looks.paints != self.looks.paints {
+            self.assets.set_paints(looks.paints.clone());
+            self.textures.forget_pictures();
+        }
         self.looks = looks;
     }
 
@@ -117,12 +137,13 @@ impl Canvas {
             self.target = make_target(&self.gpu.device, width, height);
         }
         self.field_mode = frame.field_mode;
+        self.wider = f32::from(frame.width) / f32::from(crate::SCREEN_WIDTH);
         let uploads = self.textures.take_uploads(&self.gpu, &frame.uploads);
         let mut resolver = Resolver {
             gpu: &self.gpu,
             assets: &mut self.assets,
             textures: &mut self.textures,
-            looks: self.looks,
+            looks: &self.looks,
             size,
             uploads,
             copies: Vec::new(),
@@ -236,7 +257,7 @@ impl Canvas {
     }
 
     pub fn picture(&self) -> Picture<'_> {
-        Picture { view: &self.target.view, field_mode: self.field_mode }
+        Picture { view: &self.target.view, field_mode: self.field_mode, wider: self.wider }
     }
 
     pub fn target_size(&self) -> (u32, u32) {
@@ -303,6 +324,7 @@ impl Canvas {
         Memory {
             file_textures,
             uploads,
+            pictures: self.textures.pictures(),
             texture_bytes: self.textures.bytes(),
             target_bytes: 8 * u64::from(self.target.width) * u64::from(self.target.height),
             vertex_bytes: 0,

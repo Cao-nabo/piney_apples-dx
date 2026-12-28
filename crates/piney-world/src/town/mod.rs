@@ -42,6 +42,7 @@ use piney_data::{Error, Result};
 use piney_desktop::assets::SceneFile;
 
 use crate::area::{AreaCore, AreaMap, Disp, MapFrame};
+use crate::camera::Sight;
 use crate::chara::pose::Play;
 use crate::draw::{self, Draw};
 use crate::ee::{self, F, ONE, V4};
@@ -64,10 +65,19 @@ pub struct FogParams {
     pub colour: [u8; 3],
 }
 
+/// Not the game's: the lights' draw distance before the first frame
+/// writes it.
+fn reach_one() -> f32 {
+    1.0
+}
+
 impl FogParams {
-    /// VU1's fog by depth as this `SetFog` leaves `ccDrawEnv`.
-    pub fn depth(&self) -> piney_render::DepthFog {
-        piney_render::DepthFog::set_fog(self.near, self.far, self.near_rate, self.far_rate, self.colour)
+    /// VU1's fog by depth as this `SetFog` leaves `ccDrawEnv`. Not the
+    /// game's: the port's draw distance moves `near` and `far` out with
+    /// it, the rates and the colour the fog's own.
+    pub fn depth(&self, reach: f32) -> piney_render::DepthFog {
+        let (near, far) = if reach == 1.0 { (self.near, self.far) } else { (self.near * reach, self.far * reach) };
+        piney_render::DepthFog::set_fog(near, far, self.near_rate, self.far_rate, self.colour)
     }
 }
 
@@ -91,12 +101,17 @@ pub struct TownLights {
     pub fog: Option<FogParams>,
     /// The disc whose code lights the group (its `CheckRange`s' `sqrt`).
     pub volume: Volume,
+    /// Not the game's: the port's draw distance multiplier as the camera
+    /// list carries it, written into the area's lights every frame (exactly
+    /// 1 the game unchanged, so it is not the save's to keep).
+    #[serde(skip, default = "reach_one")]
+    pub reach: f32,
 }
 
 impl TownLights {
     /// [`TownLights::fog`] as VU1 fogs a model by depth.
     pub fn depth_fog(&self) -> Option<piney_render::DepthFog> {
-        self.fog.map(|f| f.depth())
+        self.fog.map(|f| f.depth(self.reach))
     }
 }
 
@@ -178,7 +193,14 @@ pub(crate) fn read_lights(file: &SceneFile, anim: usize, table: &[(i32, &str)], 
             out.push(l.at(256, &piney_data::vu0::UNIT));
         }
     }
-    Ok(TownLights { ambient: ambient.unwrap_or([0; 4]), lights: out, fog: None, volume, objects: Vec::new() })
+    Ok(TownLights {
+        ambient: ambient.unwrap_or([0; 4]),
+        lights: out,
+        fog: None,
+        volume,
+        objects: Vec::new(),
+        reach: 1.0,
+    })
 }
 
 /// A clump's models as `ccClump::Draw` draws them: each node's own
@@ -213,7 +235,8 @@ const K256: F = 0x4380_0000;
 /// buffer, `fptoui(256 x)`: the water samples the picture behind it where its
 /// unbent vertex would be (docs/engine/town02.md). From Outbreak on the
 /// point is first held to the frame buffer, 0-512 across and 0-448 down
-/// (OUT gcmn 0x005183cc; `waterUVModifi` 0x00517fe4 the same).
+/// (OUT gcmn 0x005183cc; `waterUVModifi` 0x00517fe4 the same). A wider
+/// picture's fractions, and what holds them, are of its whole width.
 pub fn water_st(
     volume: piney_data::volume::Volume,
     model: &piney_data::model::Model,
@@ -221,7 +244,7 @@ pub fn water_st(
     at: V4,
     eye: V4,
     reach: F,
-    world_screen: &[V4; 4],
+    sight: Sight,
 ) -> Option<Vec<[u16; 2]>> {
     let (dx, dy) = (ee::sub(eye[0], at[0]), ee::sub(eye[1], at[1]));
     // OUT gcmn 0x00518170.
@@ -231,8 +254,10 @@ pub fn water_st(
     }
     let scale = ee::div(model.scale.to_bits(), K4096);
     let mm = model.mmats.first()?;
-    let (world, screen) = (ee::Rows::of(lw), ee::Rows::of(world_screen));
+    let (world, screen) = (ee::Rows::of(lw), ee::Rows::of(sight.world_screen));
     let held = volume.revision() >= Revision::Out;
+    let left = ee::sub(SCREEN_X, ee::from_int(sight.margin.into()));
+    let width = ee::add(SCREEN_W, ee::from_int(2 * i32::from(sight.margin)));
     // `x < 0` to 0, else anything not `<= top` (a NaN too) to `top`.
     let hold = |x: F, top: F| {
         if ee::lt(x, 0) {
@@ -250,12 +275,12 @@ pub fn water_st(
                 let v = p.map(|c| ee::mul(ee::from_int(i32::from(c)), scale));
                 let r = ee::on_screen(screen.apply(world.apply([v[0], v[1], v[2], ONE])));
                 let (sx, sy) = (ee::from_int(r[0] / 16), ee::from_int(r[1] / 16));
-                let (mut u, mut v) = (ee::sub(sx, SCREEN_X), ee::sub(sy, SCREEN_Y));
+                let (mut u, mut v) = (ee::sub(sx, left), ee::sub(sy, SCREEN_Y));
                 if held {
-                    u = hold(u, SCREEN_W);
+                    u = hold(u, width);
                     v = hold(v, SCREEN_H);
                 }
-                let (u, v) = (ee::div(u, SCREEN_W), ee::div(v, SCREEN_H));
+                let (u, v) = (ee::div(u, width), ee::div(v, SCREEN_H));
                 let st = |x: F| soft_fptoui(ee::mul(K256, x)) as u16;
                 [st(u), st(v)]
             })
@@ -313,15 +338,8 @@ impl WaterZero {
 
     /// `waterUVModifi2(obj, eye, reach)` with the object's world matrix and
     /// place.
-    pub fn modify(
-        &mut self,
-        volume: piney_data::volume::Volume,
-        lw: &[V4; 4],
-        at: V4,
-        eye: V4,
-        world_screen: &[V4; 4],
-    ) {
-        if let Some(st) = water_st(volume, &self.model, lw, at, eye, self.reach, world_screen) {
+    pub fn modify(&mut self, volume: piney_data::volume::Volume, lw: &[V4; 4], at: V4, eye: V4, sight: Sight) {
+        if let Some(st) = water_st(volume, &self.model, lw, at, eye, self.reach, sight) {
             self.st = Some(st);
         }
     }
@@ -542,7 +560,7 @@ impl Town {
     /// The town's `SetFog` as VU1 fogs its buildings and objects (the sky,
     /// clouds and water have `SetFogSw(0)`).
     pub fn depth_fog(&self) -> draw::Fogging {
-        draw::Fogging::Depth(self.def.fog.depth())
+        draw::Fogging::Depth(self.def.fog.depth(self.core.lights.reach))
     }
 }
 
@@ -571,6 +589,7 @@ impl AreaMap for Town {
     /// `ROOTTOWN0n::Draw`: its def's steps, its pieces painted, its
     /// `ccEff`s and what its steps started handed back.
     fn disp(&mut self, cx: &mut Disp) {
+        self.core.lights.reach = cx.camera.list.reach();
         self.step(&MapView::of(cx.camera, cx.player, cx.odd), &mut cx.carried);
         for r in self.requests() {
             crate::systems::paint(cx.layers, cx.to_screen, &r, &mut cx.sprites);
@@ -596,6 +615,15 @@ impl AreaMap for Town {
             crate::map::town_minimap(map, f);
         }
         false
+    }
+
+    fn map_hidden(
+        &self,
+        modes: &crate::map::MapModes,
+        _: &crate::map::Entries,
+        _: V4,
+    ) -> Option<Vec<crate::map::Mark>> {
+        (self.map.is_some() && modes.town != 1).then(Vec::new)
     }
 }
 

@@ -342,7 +342,7 @@ impl FieldUi {
     /// [`Request::Flash`] carried out: `ccScFade::EntryFlash(menuFade, 8,
     /// 0x3040c0c0, 0, 0, 512, 448)` (gcmn `GateMenu` 0x0055cca8).
     pub fn gate_flash(&mut self) {
-        self.ctrl.menu_fade.entry_flash(8, 0x3040_c0c0);
+        self.ctrl.menu_fade.flash(8, 0x3040_c0c0);
     }
 
     /// The task's start: `new ccMenuCtrl` (0x0051c140), its textures and
@@ -394,12 +394,16 @@ impl FieldUi {
         self.ctrl.check_menu_type()
     }
 
+    fn fit(&self) -> render::Fit {
+        render::Fit { scale: self.hud_scale, margin: self.ctrl.margin }
+    }
+
     /// One pass of `ccThMenu`. `save` is the game's record (with the event
     /// manager's operation lock); `count` is `ccSys.count`.
     pub fn step(&mut self, pad: &Pad, world: &World, save: &mut SaveState, count: u32) -> Frame {
         self.run(pad, world, save, count);
         let faces = self.ctrl.face_tex;
-        render::frame(&self.draws, &self.textures, &self.fonts, &save.names(), &faces, self.hud_scale)
+        render::frame(&self.draws, &self.textures, &self.fonts, &save.names(), &faces, self.fit())
     }
 
     /// [`FieldUi::step`] drawing the menu layer into the frame the field is
@@ -414,7 +418,7 @@ impl FieldUi {
     ) {
         self.run(pad, world, save, count);
         let faces = self.ctrl.face_tex;
-        render::draw(&self.draws, &self.textures, &self.fonts, &save.names(), &faces, ctx, self.hud_scale);
+        render::draw(&self.draws, &self.textures, &self.fonts, &save.names(), &faces, ctx, self.fit());
     }
 
     /// The global `font`'s packets a field task made this frame (`fontLayer`,
@@ -422,7 +426,7 @@ impl FieldUi {
     pub fn send_font(&self, packets: Vec<spr::Packet>, save: &SaveState, ctx: &mut piney_desktop::draw::anm::Ctx) {
         let faces = self.ctrl.face_tex;
         let draws = [ctrl::Draw::Send(packets)];
-        render::draw(&draws, &self.textures, &self.fonts, &save.names(), &faces, ctx, self.hud_scale);
+        render::draw(&draws, &self.textures, &self.fonts, &save.names(), &faces, ctx, self.fit());
     }
 
     /// `ccThMenu`'s first run in each scene's `ccSetupGameCtrl`, after the
@@ -656,7 +660,7 @@ impl FieldUi {
         self.draws = self.ctrl.item_frame(&mut x);
         if let Some(ctx) = ctx {
             let faces = self.ctrl.face_tex;
-            render::draw(&self.draws, &self.textures, &self.fonts, &save.names(), &faces, ctx, self.hud_scale);
+            render::draw(&self.draws, &self.textures, &self.fonts, &save.names(), &faces, ctx, self.fit());
         }
     }
 
@@ -770,6 +774,24 @@ impl FieldUi {
         self.ctrl.open_req = num;
     }
 
+    /// Not the game's: a rule's item used at once on Kite, as Items uses one
+    /// (piney-rules' `Action::UseItem`): Items asked for without its window
+    /// and sound, to give way on its first frame. False, with nothing asked,
+    /// when Items would not in an area of this kind (`game.area`), or when a
+    /// menu is asked for already.
+    pub fn use_at_once(&mut self, (cat, id): (i32, i32), area: i32, save: &SaveState) -> bool {
+        const ITEMS: i16 = 5;
+        let c = &mut self.ctrl;
+        if c.open_req >= 0 || !menus::item::at_once(self.texts.volume, area, &save.save, (cat, id)) {
+            return false;
+        }
+        c.open_req = 0x1000 | ITEMS;
+        c.mode = 0;
+        c.first_time = 1;
+        c.use_instead = Some(ctrl::Instead::AtOnce(cat, id));
+        true
+    }
+
     /// `Host::open_menu`, the event's `menu num=` (`ccEvent::Execute`
     /// 0x001b1e68): `openReqNum = num`, `mode = 1`, `firstTime = 1`. With
     /// `mode` 1, `OpenMenu` neither puts the other tasks to sleep nor
@@ -877,10 +899,10 @@ impl FieldUi {
     }
 
     /// `SetMenuFace(code)` (0x00526940): party slot `slot` shows `charTbl`
-    /// row `code`'s face (Kite's own until the bracelet: row 18).
+    /// row `code`'s face (Kite's own until the bracelet).
     pub fn set_menu_face(&mut self, slot: usize, code: i32, plcol: bool) {
         if slot < 4 {
-            self.ctrl.face_tex[slot] = if code == 0 && !plcol { 18 } else { code };
+            self.ctrl.face_tex[slot] = menus::party::face_row(self.texts.volume, code, plcol);
         }
     }
 }
@@ -899,7 +921,7 @@ mod tests {
     fn the_menu_task_draws_its_noise_from_the_saves_rand() {
         let Some((mut ui, _, mut save)) = field_ui() else { return };
         let mut n = 0;
-        let _ = piney_desktop::draw::noiz::Noiz::new(&mut || {
+        let _ = piney_desktop::draw::noiz::Noiz::new(ui.texts().volume, &mut || {
             n += 1;
             0
         });

@@ -116,13 +116,12 @@ main	0034c090	0036a8f0	2	2	@3200	used by SaveMenuDisp__8ccDtMenuFv
 main	0034c098	0036a8f8	3	3	@3201	used by SaveMenuDisp__8ccDtMenuFv
 main	0034c0a0	0036a900	a	a	@3202	used by SaveMenuDisp__8ccDtMenuFv
 main	0034d250	0036bb20	40	40	@3679	used by, other bytes, ccGetItemIcon__Fii
-main	0034e3d0	0036c990	70	70	hitRot0240	name
+main	0034e150	0036c610	48	48	charHeightTbl	name
 main	0034e450	0036ca10	10	10	hitRot0250	name
 main	0034e490	0036ca50	10	10	rockScaleTbl	name
 main	0034eb60	0036d120	680	680	eventObjTbl_0580	name
 main	0034f1f0	0036d7b0	60	60	eventObjTbl_0581	name
 main	0034f310	0036d8d0	10	10	hitRot0301	name
-main	0034f320	0036d8e0	30	30	hitRot0120a	name
 main	0034f420	0036df30	b8	290	StreamDemoFuncTbl	name
 main	00353f98	00375920	7	9	@1296	used by, other size, serverSetup__10ccLoadDispFv
 main	00355888	00377058	c	c	errorData	name
@@ -688,7 +687,6 @@ gcmn	005ec840	00615fe0	4c	4c	boss08RootAnmTblA	name
 gcmn	005ec890	00616030	4c	4c	boss08RootAnmTblB	name
 gcmn	005ec8f0	00616090	5c	5c	boss08cAnmTbl	name
 gcmn	005ec950	006160f0	50	50	boss08KillerEyeAnmTbl	name
-gcmn	005ec9a0	00616140	b0	b0	boss08CNormalActTbl	name
 gcmn	005eca50	006161f0	c	c	@1714	used by OnThinkSlaveAttack__10ccBoss08_cFv
 gcmn	005eca60	00616200	3c	3c	boss08EyeAnmTbl	name
 gcmn	005ecac0	00616240	c	c	@2016	used by SetupRefrectLaserPos__10ccBoss08_cFv

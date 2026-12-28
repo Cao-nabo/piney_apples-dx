@@ -160,10 +160,10 @@ there in Desktop Mode. The save folder can only be changed in Desktop Mode.
 
 To skip the launcher and start a part straight away, give the AppImage
 (or `piney-apples`) the launch option `--start N`, with N from 1
-(Infection) to 4 (Quarantine), or `infection-jp` or `mutation-jp` for the
-Japanese Vols. 1 and 2. In Steam: the game's Properties, Launch Options,
-`--start 1`. It plays as that row's Play does and ends when the
-game ends.
+(Infection) to 4 (Quarantine), or `infection-jp`, `mutation-jp`,
+`outbreak-jp` or `quarantine-jp` for the Japanese volumes. In Steam: the game's
+Properties, Launch Options, `--start 1`. It plays as that row's Play does and
+ends when the game ends.
 
 ![Find discs in Game Mode](docs/images/launcher/deck-find-discs.png)
 
@@ -193,7 +193,7 @@ to **Clear** to take it off. See [Controls](#controls) and
 
 ## Which discs work
 
-Disc images (`.iso`) of the four North American releases, and of the first two
+Disc images (`.iso`) of the four North American releases, and of the four
 Japanese ones:
 
 | part | disc |
@@ -204,6 +204,8 @@ Japanese ones:
 | .hack//Quarantine | `SLUS_205.64` |
 | .hack//Kansen Kakudai Vol. 1 (Japan) | `SLPS_251.21` |
 | .hack//Akusei Hen'i Vol. 2 (Japan) | `SLPS_251.43` |
+| .hack//Shinshoku Osen Vol. 3 (Japan) | `SLPS_251.58` |
+| .hack//Zettai Houi Vol. 4 (Japan) | `SLPS_252.02` |
 
 The Japanese discs play in Japanese, as their own games: Circle confirms and
 Cross goes back, and the rules, menus and foes are those of each release.
@@ -216,8 +218,7 @@ Each disc you add is checked by its own data and named:
 | the launcher says | what to do |
 | --- | --- |
 | This is Mutation (SLUS_205.62). | Nothing: it is in, and the build starts. |
-| Needs Infection's disc too | Add Infection's disc as well. Mutation, Outbreak and Quarantine are made with Infection's disc beside them, so the build leaves them out until it is there. |
-| This is Shinshoku Osen, the Japanese Outbreak (SLPS_251.58), which is not supported yet. | Nothing yet: the last two Japanese volumes are being worked on. |
+| Needs Infection's disc too | Add Infection's disc as well. Mutation, Outbreak and Quarantine are made with Infection's disc beside them, so the build leaves them out until it is there. Of the Japanese volumes only Zettai Houi (Vol. 4) wants another: Shinshoku Osen (Vol. 3). |
 | This is a .hack disc of another region (SLES_...); only North American and Japanese discs work for now. | Use a North American or a Japanese disc. PAL discs are planned. |
 | This is .hack//fragment (SLPS_255.27), which is not supported yet. | Nothing yet: fragment comes later. |
 | This is not a .hack disc. | Check that you picked the right file. |
@@ -334,16 +335,30 @@ three keywords' area). Its
 history scrolls with Page Up / Page Down, the mouse wheel or its scroll
 bar; Tab completes a command and its arguments.
 
-On a console the game softens the picture for an interlaced TV, mixing
-each line with the one above. The port shows it sharp, as PCSX2 does by
-default; **Settings**, **TV softening** shows it as the console did. The
-picture's other settings (render scale, HUD size, minimap size, vsync,
-the frame rate cap) are on the Settings page too. The console changes them for the run
-only: `deflicker on`, `render_scale N` (1 to 8), `vsync off`, `fps_cap N`
-(0 for none), `hud_scale N` (0.5 to 1), `minimap_scale N` (0.5 to 1, a
-share of the HUD size) and `fullscreen on`; `settings`
-lists them all as the run has them. The game itself runs at its own rate
-whatever these are.
+On a console the game softens the picture for an interlaced TV, mixing each
+line with the one above. The port shows it sharp, as PCSX2 does by default;
+**Settings**, **TV softening** shows it as the console did. The picture's
+other settings (the renderer, rounder characters, render scale, picture
+shape, HUD size, minimap size, draw distance, smooth far textures, textures
+of mods, sharper textures, vsync, the frame rate cap), the sound quality and
+the sounds of mods are on the Settings page too. The console changes all but the renderer, for the run only:
+`deflicker on`, `render_scale N` (1
+to 8), `picture_shape wide` (or `stretched`, `4:3`), `vsync off`,
+`fps_cap N` (0 for none), `hud_scale N` (0.5 to 1), `minimap_scale N` (0.5
+to 1, a share of the HUD size), `draw_distance N` (1 to 3, only what is drawn: the
+game is the same) and `fullscreen on`; `settings` lists them all as the run
+has them. The game itself runs at its own rate whatever these are. A render
+scale past the window's own size smooths the picture's edges, and
+`smooth_far_textures on` calms the shimmer of far floors and walls.
+`rounder_characters on` draws people and monsters with curved surfaces in
+place of flat ones; only the Modern renderer does (**Settings**, **Renderer**,
+or `--renderer modern`).
+`mod_textures off` shows the game's own textures where a mod has others, and
+`enlarge_textures 2x` (or `4x`) draws the game's own larger, their edges kept
+clean. `sound modern` plays the same music, effects and voices with the treble
+the PS2's sound chip takes off, and turns the loudest passages down where the
+chip cuts them off; `sound classic` is the PS2's. `mod_sounds off` plays the
+game's own music and voices where a mod has others.
 
 ## Saves, settings and logs
 
@@ -361,9 +376,9 @@ it, delete both.
   originals stay where they are, and a folder that already holds saves is
   never overwritten. **Reset to default** goes back.
 - **Settings**: the Settings page has a section each for Display
-  (fullscreen, render scale, HUD size, minimap size, vsync, the frame rate cap, TV
-  softening, the picture's position), Sound (the volumes, stereo or mono,
-  the voices' language), Controls (vibration, the camera controls, the
+  (fullscreen, render scale, picture shape, HUD size, minimap size, draw
+  distance, vsync, the frame rate cap, TV softening, the picture's
+  position), Sound (the volumes, stereo or mono, the voices' language), Controls (vibration, the camera controls, the
   field camera, each stick's sensitivity and dead zone, the mouse camera),
   Keyboard (a key for every button, how far the stick keys push), Gameplay (the movies' text, the Data Drain movie, the
   town map, the loading time between areas, the portal-clear XP bonus and the benched member's XP share), Saves
@@ -381,7 +396,8 @@ it, delete both.
 - **Rules**: the port's optional rules, each with a switch and a line
   saying what it changes: Dungeons remember, Helba's mail, Fortune Wire at
   hand. Off plays as the PS2 game did; a change takes effect the next time
-  a game starts. Rules from mods will be listed here too.
+  a game starts. The rules of your mods are listed under them (**Open mods
+  folder**).
 - **Logs**: each game, build and launcher run writes a log to
   `piney-apples-data/logs` (Logs and help, **Open logs folder**).
 
@@ -499,8 +515,9 @@ piney-apples, and whether the discs were just built.
 
 On Linux the program uses only the system's own libraries, which a desktop
 already has: the Vulkan loader and driver, Wayland or X11, `libxkbcommon`,
-ALSA (`libasound.so.2`, which PipeWire and PulseAudio provide) and udev
-(`libudev.so.1`, for gamepads), on glibc 2.35 or later (Ubuntu 22.04,
+ALSA (`libasound.so.2`, which PipeWire and PulseAudio provide), udev
+(`libudev.so.1`, for gamepads) and the C++ library (`libstdc++.so.6`, which
+the graphics drivers need too), on glibc 2.35 or later (Ubuntu 22.04,
 Debian 12, Fedora 36, SteamOS 3 and newer). The AppImage holds the program
 and nothing else.
 
@@ -581,8 +598,21 @@ them and build on them. You do not have to patch a binary.
   out and back in no longer refills them. The memory is kept beside the
   save, never in it: [docs/port/no-cheese.md](docs/port/no-cheese.md).
   It is a rule on the port's rule hooks, as Helba's mail is
-  ([docs/port/rules.md](docs/port/rules.md)): the start of rules that mods
-  can add.
+  ([docs/port/rules.md](docs/port/rules.md)).
+- **Mods.** Rules of your own, written as small scripts in Lua or Rhai in a
+  folder beside the program: a script is told when something happens in the
+  game and answers with something to do. They work in every volume, and with
+  save states and the rewind. How to write one, with every hook and action:
+  [docs/port/mods.md](docs/port/mods.md); three to start from: [mods/](mods).
+  A mod can also bring textures, PNG files of any size drawn in place of the
+  game's own; `--export-textures` writes yours out to begin from, and
+  `--convert-textures` makes a mod of a texture pack for PCSX2:
+  [docs/port/textures.md](docs/port/textures.md). And it can bring sounds,
+  recordings (FLAC, Ogg, MP3 or WAV) played in place of the game's music and
+  voices; `--export-music` and `--export-voices` write yours out:
+  [docs/port/sounds.md](docs/port/sounds.md). Or it can translate the game:
+  `--export-text` writes all it says into files that translators' tools read:
+  [docs/port/text.md](docs/port/text.md).
 - **Fortune Wire at hand** (the Rules page; off by default). The action
   button on a trapped chest with a Fortune Wire in the bag uses the wire
   first, as the Items menu would, so the trap never goes off; the chest
@@ -592,8 +622,36 @@ them and build on them. You do not have to patch a binary.
   the fog; with the rule on it fades into the fog instead.
 - **Upgrade hints** (the Rules page; off by default). In the menus,
   equipment better than what a party member wears is green, and on the
-  status page a worn piece is orange when the bag holds a better one. The
-  higher level is better, and at one level the dearer.
+  status page a worn piece is orange when the bag holds a better one. Its
+  options say what better means (the higher level, or the stronger stats),
+  whether the lists of everyone's items are coloured too, and whether a
+  lesser piece is marked.
+- **Portals shown** (the Rules page; off by default). A field's map shows
+  its magic portals without a Fairy's Orb. By its option a dungeon's map
+  shows those of the floor's rooms you have not entered yet, too.
+- **Fairy's Orb on arrival** (the Rules page; off by default). Entering a
+  field or a dungeon's floor uses a Fairy's Orb from the bag by itself, if
+  the map has anything left to show. Its options say where (fields,
+  dungeons or both) and how many orbs to keep.
+- **Infection limit** (the Rules page; off by default). Data Drain raises
+  the infection as ever but never past 99 %, or a lower limit you set, so
+  SYSTEM ERROR never ends the game.
+- **Keep attacking** (the Rules page; off by default). Kite goes on attacking
+  the foe in his reach while the attack button is held. By its option one
+  press starts it, and the next one or the end of the fight stops it.
+- **Cleared areas** (the Rules page; off by default). The Chaos Gate writes
+  an area's words in green once you have opened every chest in its dungeon,
+  on one visit or over several, and beaten its boss. Its options count the
+  magic portals too, and show the areas with something left in orange.
+- **Kite's outfit** (the Rules page; off by default). Kite wears the green he
+  begins in all through the game, or the red one from the start, on the field
+  and in the menus. Its options turn the outfit to any colour. The films stay
+  as they are.
+- **Experience** (the Rules page, under Cheats; off by default). Every foe
+  felled gives twice the experience, or anything from none to ten times as
+  much, by its setting.
+- **Walk through walls** (the Rules page, under Cheats; off by default). No
+  wall stops Kite, in towns, fields and dungeons.
 - **A viewer** (`piney-viewer`) for every scene on the discs: models,
   animations, towns as they are assembled, and any dungeon or field from
   its seed. `--anime mag2` starts on an animation by part of its name, and
@@ -638,6 +696,7 @@ The port is a Cargo workspace under [`crates/`](crates/):
 | `piney-fieldui` | the field's menus and HUD |
 | `piney-sound` | the game's sound up to the SPU2's registers: sound effects and the sequenced music through ports of the IOP's MIDI sequencer and hardware synthesizer, `BGM.BIN`'s streams and the voices, the `AudioBackend` trait; cpal output or headless WAV |
 | `piney-sound-classic` | the backend that plays those registers as the SPU2 does, mixing at 48 kHz |
+| `piney-sound-modern` | the SPU2's voices heard clearer: band-limited interpolation, volumes that slide, a limiter in place of clipping; not the default (`--sound modern`) |
 | `piney-desktop` | the ALTIMIT desktop (`DESKTOP.PRG`) as a state machine: the opening, the main screen, the mailer, News, Accessory, Audio and Data (saving to a memory card), the event scripts' message windows and the START menu |
 | `piney-demo` | the title screen (`DEMO.PRG`) as a state machine: the memory-card check, the logo movies and intro stream, the menu (New Game, Load, Option), and New Game's hand-off to the desktop |
 | `piney-toppage` | THE WORLD's top page: the board, the news and the log in |
@@ -734,10 +793,10 @@ says `no port data of version N ... run piney-build again` is remade by
 `target/release/piney-build` with **no arguments**, from the discs already
 in it. `piney-game` takes the settings' flags too, each for that run only
 over `settings.toml` and never written back: `--fullscreen`, `--windowed`,
-`--render-scale N`, `--hud-scale N`, `--no-vsync`, `--fps-cap N`,
-`--deflicker`, `--dvd [SPEED]` and `--voice en|jp` (`--help` lists them,
-from the same table the Settings page reads). `--import-card PATH` copies
-PCSX2's saves onto the card.
+`--render-scale N`, `--hud-scale N`, `--draw-distance N`,
+`--smooth-far-textures`, `--renderer modern`, `--rounder-characters`, `--sound modern`, `--no-vsync`, `--fps-cap N`, `--deflicker`, `--dvd [SPEED]` and `--voice en|jp` (`--help`
+lists them, from the same table the Settings page reads).
+`--import-card PATH` copies PCSX2's saves onto the card.
 
 ### Tools
 

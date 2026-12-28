@@ -2,8 +2,8 @@
 title: piney-apples, the player's launcher
 status: solid
 volumes: all
-covers: crates/piney-launcher (piney-apples, its AppImage, its Database page and its Recent tab, its Saves page: app/saves.rs and save_edit.rs, its Rules page: app/rules_page.rs), piney_desktop::card::read_save, rewrite_slot and restore_slot, piney_data::save's typed fields (save/fields.rs), piney_data::home, piney_build::build, piney_build::disc, piney_build::stamp, piney_game::run, piney_game::settings (the settings' table, settings.toml, the flags), piney_game's fullscreen, piney_game::settings::keys (the Keyboard rows), piney-controls as the launcher reads it, the save import (piney_desktop::card::import, import_moves, preview, preview_moves, offered, slots and holds; the launcher's pcsx2.rs and app/import.rs), the build's stamp.txt, the data folder's discs.txt, launcher.toml, playing.lock, building.lock, recent.jsonl and logs/
-worklog: 618, 619, 621, 623, 624, 625, 626, 627, 628, 630, 631, 632, 633, 634, 636, 637, 641, 642, 643, 644, 654, 711, 712, 749, 751
+covers: crates/piney-launcher (piney-apples, its AppImage, its Database page and its Recent tab, its Saves page: app/saves.rs and save_edit.rs, its Rules page: app/rules_page.rs and packs.rs), piney_desktop::card::read_save, rewrite_slot and restore_slot, piney_data::save's typed fields (save/fields.rs), piney_data::home, piney_build::build, piney_build::disc, piney_build::stamp, piney_game::run, piney_game::settings (the settings' table, settings.toml, the flags), piney_game's fullscreen, piney_game::settings::keys (the Keyboard rows), piney-controls as the launcher reads it, the save import (piney_desktop::card::import, import_moves, preview, preview_moves, offered, slots and holds; the launcher's pcsx2.rs and app/import.rs), the build's stamp.txt, the data folder's discs.txt, launcher.toml, playing.lock, building.lock, recent.jsonl and logs/
+worklog: 618, 619, 621, 623, 624, 625, 626, 627, 628, 630, 631, 632, 633, 634, 636, 637, 641, 642, 643, 644, 654, 711, 712, 749, 751, 756, 761, 766, 767, 768, 769, 774, 777, 778, 783, 785
 ---
 
 # piney-apples, the player's launcher
@@ -23,7 +23,7 @@ piney-apples --add-disc ISO      a disc checked and remembered, then the window
 piney-apples --page NAME         the window on library, database, saves, rules, settings, help or licenses
 piney-apples --status            each volume's state, and whether a rebuild is due
 piney-apples --build             the remembered discs built, progress printed
-piney-apples --start N [-- ARGS] volume N (1-4, infection-jp or mutation-jp) played as its row's Play does, waited for
+piney-apples --start N [-- ARGS] volume N (1-4, or infection-jp, mutation-jp, outbreak-jp, quarantine-jp) played as its row's Play does, waited for
 piney-apples --licenses FILE     what it is built from and each licence, written to FILE
 piney-apples --build-job DIR DISCS...  build mode, the window's own (not in --help)
 ```
@@ -108,12 +108,13 @@ the second and third. Inside the folder (`home::Places`):
 | `data/<image>-<size hex>/` | a disc image's port data, when one is played without a build | the game |
 | `memcard/slot1/` | the memory card a build's game plays with | the game |
 | `settings.toml` | the options kept across the four parts | the game, the Settings page |
+| `mods/` | the player's mods, a folder each ([mods.md](mods.md)); made by **Open mods folder** | the player |
 | `padlogs/` | the console's `pad_log` recordings | the game |
-| `states/<volume>/slot<N>.state` | the save states, ten slots a volume (`infection/` .. `quarantine/`, `infection-jp/`, `mutation-jp/`) | the game |
+| `states/<volume>/slot<N>.state` | the save states, ten slots a volume (`infection/` .. `quarantine/`, `infection-jp/` .. `quarantine-jp/`) | the game |
 | `console_history.txt` | the console's typed lines | the game |
 | `recent.jsonl` | the game's journal of what happens in play ([piney-events](events.md)), the newest 2000 entries | the game (a windowed run) |
 | `logs/` | `game-*.log`, `build-*.log`, `launcher-*.log` | piney-apples |
-| `discs.txt` | the disc images given, `<volume number> <path>` a line: 1 to 4 the North American volumes, 5 and 6 Japan's first two | piney-apples |
+| `discs.txt` | the disc images given, `<volume number> <path>` a line: 1 to 4 the North American volumes, 5 to 8 Japan's | piney-apples |
 | `launcher.toml` | the launcher's own choices: `save_folder = "<path>"` when the player chose one, `region = "japan"` while Japan's volumes are shown | piney-apples |
 | `playing.lock` | locked by a running game in game mode | piney-apples |
 | `building.lock` | locked by a running build in build mode | piney-apples |
@@ -140,10 +141,9 @@ folder.
    checked by length and FNV-1a 64 (`Volume::identify`). It must be that
    volume's. If it is, the disc is that volume ("This is Mutation
    (SLUS_205.62)."). If not, it is damaged. The four
-   [Japanese discs](../disc/japanese.md) are checked the same way. The
-   first two, Kansen Kakudai (`SLPS_251.21`) and Akusei Hen'i (`SLPS_251.43`),
-   are played; the other two are **not supported yet** ("This is Shinshoku
-   Osen, the Japanese Outbreak (SLPS_251.58), which is not supported yet.").
+   [Japanese discs](../disc/japanese.md), Kansen Kakudai (`SLPS_251.21`),
+   Akusei Hen'i (`SLPS_251.43`), Shinshoku Osen (`SLPS_251.58`) and Zettai
+   Houi (`SLPS_252.02`), are checked and played the same way.
 5. `SLPS_255.27` is .hack//fragment's Japanese disc: **not supported yet**.
 6. Any other boot file that is not `SLUS_`/`SCUS_`, on a disc with
    `DATA/DATA.BIN` and a `DATA/GCMN*.PRG`, is a **.hack disc of another
@@ -185,7 +185,7 @@ start, the build's `.disc` files and the stamp:
 | --- | --- |
 | no disc | no image given and none built |
 | disc moved | an image given, not built, and the file is gone or is no longer that volume |
-| needs Infection's disc too | a later volume given, with neither Infection's image nor its build present (the later volumes' data is made with Infection's executable) |
+| needs Infection's disc too | a later volume given, with neither Infection's image nor its build present (the later volumes' data is made with Infection's executable); of Japan's only Vol. 4, which needs Vol. 3's |
 | ready to build | an image given and found, not built |
 | needs rebuild | built, but the stamp is missing or of other formats, or the image given is not the one built |
 | ready | built, with a current stamp naming this disc |
@@ -460,17 +460,25 @@ given (by the file, a flag or a page), the rest taking their defaults;
 | key | section | values | default | flag |
 | --- | --- | --- | --- | --- |
 | `fullscreen` | Display | `true` or `false` | false; true in Game Mode | `--fullscreen`, `--windowed` |
-| `renderer` | (not shown) | 0 classic, 1 modern | 0 | `--renderer classic` or `modern` |
+| `renderer` | Display | 0 classic, 1 modern ([renderers.md](renderers.md)) | 0 | `--renderer classic` or `modern` |
+| `rounder_characters` | Display | `true` or `false`; Modern alone draws them | false | `--rounder-characters` |
 | `render_scale` | Display | 1 to 8 | 1 | `--render-scale N` |
+| `picture_shape` | Display | 0 4:3, 1 stretched, 2 wide ([widescreen.md](widescreen.md)) | 0 | `--picture-shape 4:3`, `stretched` or `wide` |
 | `hud_scale` | Display | 0.5 to 1 by 0.05 | 1 | `--hud-scale N` |
 | `minimap_scale` | Display | 0.5 to 1 by 0.05, a share of `hud_scale` | 1 | `--minimap-scale N` |
+| `draw_distance` | Display | 1 to 3 by 0.05 | 1 | `--draw-distance N` |
+| `smooth_far_textures` | Display | `true` or `false` | false | `--smooth-far-textures` |
+| `mod_textures` | Display | `true` or `false` | true | `--no-mod-textures` |
+| `enlarge_textures` | Display | 0 off, 1 twice the size, 2 four times | 0 | `--enlarge-textures off`, `2x` or `4x` |
 | `vsync` | Display | `true` or `false` | true | `--no-vsync` |
 | `fps_cap` | Display | 0 (none), 30, 60, 90, 120, 144, 165, 240 (any N read) | 0 | `--fps-cap N` |
 | `deflicker` | Display | `true` or `false` | false | `--deflicker` |
 | `screen_x`, `screen_y` | Display | -48 to 48 by 3, -16 to 16 by 1 | 0 | |
-| `window_width`, `window_height` | (not shown) | 320 to 16384 logical pixels | 960, 720 | |
+| `window_width`, `window_height` | (not shown) | 320 to 16384 logical pixels | 960, 720 | `--window-width N`, `--window-height N` |
 | `main_volume`, `se_volume`, `bgm_volume` | Sound | 0 to 256 by 8 (the Sound page's 32 steps) | 256 | |
 | `sound_output` | Sound | 1 stereo, 0 mono | 1 | |
+| `sound` | Sound | 0 classic, 1 modern ([sound.md](../engine/sound.md#modern-sound)) | 0 | `--sound classic` or `modern` |
+| `mod_sounds` | Sound | `true` or `false` ([sounds.md](sounds.md)) | true | `--no-mod-sounds` |
 | `voice` | Sound | 1 English, 0 Japanese | 1 | `--voice en` or `jp` |
 | `vibration` | Controls | 1 on, 0 off | 1 | |
 | `controller_type` | Controls | 0 to 3: A-1, A-2, B-1, B-2 | 0 | |
@@ -494,6 +502,7 @@ given (by the file, a flag or a page), the rest taking their defaults;
 | `rewind_key` | Controls | a key, or `none` | `r` | |
 | `rewind_button` | Controls | a pad button, or `none` (held with `state_button`, alone without one) | `l2` | |
 | `message_window` | Gameplay | 1 on, 0 off (the Movie Text option) | 1 | |
+| `mod_text` | Gameplay | `true` or `false`, from the next start on ([text.md](text.md)) | true | `--no-mod-text` |
 | `data_drain_movie` | Gameplay | 1 on, 0 off | 1 | |
 | `map_mode` | Gameplay | the towns' map: 0 shown, 1 hidden | 0 | |
 | `disc_speed` | Gameplay | 0 instant, else DVD 1x multiples (1 to 8 listed, any read) | 0 | `--dvd [SPEED]`, `--cdrom [SPEED]` |
@@ -546,13 +555,23 @@ are read as `rule.dungeons_remember` and `rule.old_worlds` and written back so
 (`settings::RULE_ALIASES`). A setting reset is taken out of the
 file, so it takes its default.
 
+`draw_distance` scales how far off the world stays drawn: the people,
+enemies, objects and land, and the fog and distance softening with them,
+so nothing pops out of air the fog would have hidden. At 1 the distances
+are the game's own, bit for bit. The game is the same at any of them:
+what stands past its own reach is drawn and no more, and nobody is drawn
+past the 10,000 units where the game stops an enemy
+([field-walk.md](../engine/field-walk.md)). At 3 a field is drawn for nearly
+half its width each way, five times the game's draws, and costs the computer
+accordingly ([renderers.md](renderers.md)).
+
 **Who writes it.** The game's Option menus (the thirteen, whenever a menu
 changes one), F11 and Alt+Enter (`fullscreen`), the game's window as it
 closes (`window_width` and `window_height`, when the player resized it out
 of fullscreen and not maximised), and the launcher's Settings page. A flag
 gives its setting a value for that run only, over the file's, and is
 never written back; so do the console's commands (`fullscreen`,
-`render_scale`, `hud_scale`, `minimap_scale`, `vsync`, `fps_cap`, `deflicker`, the four
+`rounder_characters`, `render_scale`, `picture_shape`, `hud_scale`, `minimap_scale`, `draw_distance`, `smooth_far_textures`, `mod_textures`, `enlarge_textures`, `vsync`, `fps_cap`, `deflicker`, `sound`, `mod_sounds`, the four
 `fast_forward_*`, each refusing a value out of range, and `settings`, which lists every setting
 as the run has it). `--voice` goes through the game's voice override,
 over the save's own as well. A headless run (`--shot`, `--webp`) reads no
@@ -598,10 +617,13 @@ file); Saves and Updates still change.
 ## Rules
 
 The **Rules** page (`app/rules_page.rs`, `--page rules`, between Saves and
-Settings) lists every rule the game knows (`piney_rules::all()`: the bundled
-ones, later a mod's) from its manifest: a row each with its name, its line
-and its switch, then a row per setting of its own (a switch, or a number
-Left and Right step). They are the `rule.ID = on|off` and
+Settings) lists every rule the game knows (`piney_rules::all()`), the bundled
+ones first, from its manifest: a row each with its name, its line
+and its switch, then, set in under it, a row per setting of its own: a switch,
+a number between two arrows, or a choice's names side by side, by the widgets of
+the Settings page. Left and Right step it, A goes round, a click sets it. While the
+rule is off its settings are quieter, and can be set all the same. They are the
+`rule.ID = on|off` and
 `rule.ID.SETTING = VALUE` lines of `settings.toml` (`Options::set_rule`,
 `set_rule_setting`, `piney_game::settings::store_rules`), which the game
 reads as it starts ([rules.md](rules.md)); a note says a change takes effect
@@ -610,7 +632,26 @@ set) takes every rule's line out. Like the game's settings the rows wait
 while a game runs. The page replaced the Gameplay rows Dungeons remember
 and Helba's mail had in 0.1.13 and 0.1.14.
 
-![The Rules page at 1280x800: Dungeons remember, Helba's mail and Fortune Wire at hand, Reset to defaults](../images/launcher/rules.png)
+Under **Cheats** are the bundled rules that make the game easier than it was
+made to be (`Manifest::cheat`), or harder: rows like the others. A mod's says "A
+cheat." in its line and stays with its mod.
+
+Under **Mods** are those of the player's mods folder ([mods.md](mods.md)),
+read as the launcher starts: **Open mods folder**
+(`piney-apples-data/mods`, made when it is not there), then each mod with its
+name, version, author and line over its rules' rows. One that brings textures
+([textures.md](textures.md)), sounds ([sounds.md](sounds.md)) or translations
+([text.md](text.md)) says so in a line of its own. A mod that could not be
+loaded says "Not loaded:" and why in their place.
+
+**Add PCSX2 texture pack** beside it asks for a pack's folder and makes a mod
+of it ([textures.md](textures.md#a-pack-made-for-pcsx2)); a folder dropped on the
+page does the same. The game's process does it (`job::Converting`: game mode with
+`--convert-textures`), with the build of the region shown. How far it is stands
+under the heading, read from its log, and then what it did or why it did not.
+Play and the build wait until it is done, and the Library page says so.
+
+![The Rules page: the rules with their switches, and Upgrade hints' three settings under it, going by stats, the pad's focus on Lesser pieces too](../images/launcher/rules.png)
 
 ## Importing PCSX2 saves
 
@@ -672,9 +713,10 @@ are left as they were. The window does not close while it writes.
 
 The save directories are named by the discs' own tables (`mcDirName`), so
 the launcher registers the build's discs with the store whenever it reads
-the build (`Library::reload_build`, `store::use_disc`); without that the
-names would come from the tools' `work/`, which a player does not have
-(worklog 637). Only the parts built are recognised.
+the build (`Library::reload_build`, `store::use_disc`). From then on only
+registered discs have tables: the tools' copy in `work/`, which a player
+does not have, no longer answers for the others (worklogs 637, 766). Only
+the parts built are recognised.
 
 ## Saves
 
@@ -868,7 +910,8 @@ file (named Piney Apples), the icon (drawn for the project, `piney-apples.svg`
 and a 256px PNG) and the licences, and nothing else; its root is 0755 (mktemp's
 0700 left it closed to every user but root). The release build (Ubuntu 22.04,
 libwebp static) needs only `libasound.so.2`, `libudev.so.1`,
-`libxkbcommon.so.0`, `libxkbcommon-x11.so.0`, `libgcc_s`, `libm` and `libc`,
+`libxkbcommon.so.0`, `libxkbcommon-x11.so.0`, `libstdc++.so.6` (Luau's, for
+mods), `libgcc_s`, `libm` and `libc`,
 and opens the Vulkan loader, Wayland and the X11 libraries itself: all in
 SteamOS 3's base system and on any desktop. 0.1.11 carried Ubuntu 22.04's
 libxkbcommon 1.4 for the AppImage catalog's test system, which has no

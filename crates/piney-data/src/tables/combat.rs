@@ -6,9 +6,9 @@
 pub use super::types::{EnemyBrInfo, EnemyBrParam, EnemyDustInfo, EnemyWpInfo};
 use crate::volume::Volume;
 
-/// A boss cinema's skill name: the file and texture it is in, and its row.
+/// A skill's name as a picture: the file and texture it is in, and its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, crate::store::Load, crate::store::Store)]
-pub struct CinemaSkillName {
+pub struct SkillName {
     pub file: Option<&'static str>,
     pub tex: Option<&'static str>,
     pub row: i32,
@@ -49,7 +49,7 @@ pub struct Combat {
     pub dam_actu: &'static [i16],
     /// `tsp`: Kite's walking speed a frame. Alike on every volume.
     pub tsp: f32,
-    /// `fellowAnimTbl` (one per `fellowNN.cpp`, 0x60 apart): the 22 clips of `charTbl` rows 1-17. Alike on every volume.
+    /// `fellowAnimTbl` (one per `fellowNN.cpp`): the 22 clips of `charTbl` rows 1-17, on Quarantine 1-20.
     pub fellow_anims: &'static [[&'static str; 22]],
     /// `fpAngleOffset[4]`. Alike on every volume.
     pub fp_angle_offset: &'static [u16],
@@ -72,12 +72,16 @@ pub struct Combat {
     /// How near the search counts as there, by type (0x0061d1a8).
     pub ride_seek_ranges: &'static [f32],
     /// The Grunty's line by kind when it finds one (0x00684b50).
+    #[store(text)]
     pub ride_seek_found: &'static [&'static str],
     /// When it finds none (0x00684b80).
+    #[store(text)]
     pub ride_seek_none: &'static [&'static str],
     /// When Triangle calls it off (0x00684bb0).
+    #[store(text)]
     pub ride_seek_cancel: &'static [&'static str],
     /// When it is there (0x00684be0).
+    #[store(text)]
     pub ride_seek_near: &'static [&'static str],
     /// Skeith's act tables (normal, super, Epitaph): each to its -1 and the word past it. Alike on every volume.
     pub skeith_acts: &'static [&'static [i32]],
@@ -221,7 +225,7 @@ pub struct Combat {
     pub corbenik_dmg_barrier: &'static [Option<&'static str>],
     /// `boss08cAnmTbl` (boss08_c.cpp): the third form's clip by act. Alike on every volume.
     pub corbenik_c_anims: &'static [Option<&'static str>],
-    /// Infection's `boss08CNormalActTbl`, Quarantine's nameless `SetPatternMode(0)` table: the third form's first patterns. Alike on every volume.
+    /// Infection's `boss08CNormalActTbl`, later `SetPatternMode(0)`'s table: the third form's first patterns. Alike on every volume.
     pub corbenik_c_first: &'static [i32],
     /// Quarantine's `boss08CNormalActTbl` (`SetPatternMode(1)`'s, built after the first): the third form's patterns from half its HP.
     pub corbenik_c_normal: &'static [i32],
@@ -248,7 +252,7 @@ pub struct Combat {
     /// `@2017`: the rings' heights (the first word unread). Alike on every volume.
     pub corbenik_refrect_heights: &'static [f32],
     /// `_g_cinemaSkillName`: `OnCinemaMode(n)`'s name, by `n`.
-    pub cinema_skill_names: &'static [CinemaSkillName],
+    pub cinema_skill_names: &'static [SkillName],
     /// The cinema's names by `game.field` and skill (`OnCinemaMode` with a skill, from Outbreak on); none before.
     pub cinema_skill_rows: &'static [CinemaSkillRow],
     /// Every `*WpInfo`: the races' weapon trail blocks, by name.

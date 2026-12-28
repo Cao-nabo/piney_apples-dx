@@ -7,11 +7,12 @@
 //! 0x001da8b0). The layouts are in docs/engine/field-game.md.
 
 use glam::Mat4;
-use piney_data::cc::FadeBox;
+use piney_data::cc::{FREEZE_DIST, FadeBox};
 use piney_data::names;
 use piney_data::volume::{Revision, Volume};
 use piney_desktop::draw::layers::Layers;
 
+use crate::camera::Sight;
 use crate::chara::body::{Body, BodyLook, root};
 use crate::chara::pose::Play;
 use crate::ee::{self, F, ONE, V4};
@@ -35,19 +36,20 @@ pub const SHADED: u32 = 0x4_0000;
 /// `fptosi(x - 28672.0) / 16` and `(y - 29184) / 16` (rounding toward
 /// zero); None when behind the camera. The answer: with `mode` 0, 1 when
 /// the point is in (-127..640, -31..480), else 0; otherwise 1 inside
-/// (-19..532, -15..464), else 2.
-pub fn calc_tag_pos(world_screen: &[V4; 4], pos: V4, offset: V4, mode: i32) -> Option<(i32, i32, i32)> {
+/// (-19..532, -15..464), else 2. A wider picture's margin is inside both.
+pub fn calc_tag_pos(sight: Sight, pos: V4, offset: V4, mode: i32) -> Option<(i32, i32, i32)> {
     let mut p = ee::vadd(pos, offset);
     p[3] = ONE;
-    let v = ee::rot_trans_pers(world_screen, p);
+    let v = ee::rot_trans_pers(sight.world_screen, p);
     if !(v[2] > 0 && v[2] < 0x0fff_ffff) {
         return None;
     }
     let x = ee::to_int(ee::sub(ee::from_int(v[0]), 0x46e0_0000)) / 16;
     let y = v[1].wrapping_sub(0x8000).wrapping_add(0xe00) / 16;
+    let m = i32::from(sight.margin);
     let r = if mode == 0 {
-        i32::from((-127..640).contains(&x) && (-31..480).contains(&y))
-    } else if (-19..532).contains(&x) && (-15..464).contains(&y) {
+        i32::from((-127 - m..640 + m).contains(&x) && (-31..480).contains(&y))
+    } else if (-19 - m..532 + m).contains(&x) && (-15..464).contains(&y) {
         1
     } else {
         2
@@ -61,8 +63,8 @@ pub fn calc_tag_pos(world_screen: &[V4; 4], pos: V4, offset: V4, mode: i32) -> O
 /// which "ENEMY" stands at the screen's edge. Japan's Vol. 1 (`first`, INFJ
 /// gcmn 0x004d4014) asks at the feet and keeps that point. 0 is behind the
 /// camera.
-pub fn life_bar_pos(world_screen: &[V4; 4], pos: V4, height: F, first: bool) -> (i32, (i32, i32)) {
-    let at = |z: F| calc_tag_pos(world_screen, pos, [0, 0, z, 0], 1);
+pub fn life_bar_pos(sight: Sight, pos: V4, height: F, first: bool) -> (i32, (i32, i32)) {
+    let at = |z: F| calc_tag_pos(sight, pos, [0, 0, z, 0], 1);
     let asked = at(if first { 0 } else { 0x4320_0000 });
     let res = asked.map_or(0, |t| t.2);
     let point = if res == 1 && !first { at(ee::mul(height, 0x3f66_6666)) } else { asked };
@@ -154,6 +156,31 @@ impl CharFade {
     }
 }
 
+/// A character's fade as the game has it, which its state keeps and its dice
+/// ask (a running dog's dust), and as the port draws it at its draw distance
+/// (not the game's). At a distance of 1 the two are one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Faded {
+    pub game: CharFade,
+    pub seen: CharFade,
+}
+
+impl Faded {
+    /// [`CharFade::by_camera`] with the game's box, and with the one the
+    /// port's draw distance makes of it.
+    pub fn by_camera(
+        volume: Volume,
+        set_transparency: F,
+        whole: bool,
+        [own, port]: [FadeBox; 2],
+        fade: impl Fn(FadeBox, &mut bool) -> F,
+    ) -> Faded {
+        let of = |b| CharFade::by_camera(volume, set_transparency, whole, |hide| fade(b, hide));
+        let game = of(own);
+        Faded { game, seen: if port == own { game } else { of(port) } }
+    }
+}
+
 /// `ccCheckCameraDeg(pos, deg)` (main 0x001da710) with the camera `cam`
 /// and Kite at `player`: `pos`, the eye and the point looked at through
 /// `W2PPos` ([`w2p`]), then [`piney_battle::geom::camera_deg`].
@@ -183,8 +210,10 @@ pub struct Char {
     pub set_transparency: F,
     /// +0x90 1: `ccChar::Draw`'s near fade on (`ccChar::ccChar` sets 1).
     pub trans_dist: bool,
-    /// What the last [`Char::fade`] decided.
+    /// What the last [`Char::fade`] decided, and the transparency it draws
+    /// at: `transparency` but for the port's draw distance ([`Faded`]).
     pub drawn: bool,
+    pub alpha: F,
     /// And the transparency its shadow's alpha comes from:
     /// `setTransparency` while the camera fade is off (`hide`), else the
     /// transparency.
@@ -250,6 +279,7 @@ impl Char {
             play,
             hit_attribute: 0,
             transparency: ONE,
+            alpha: ONE,
             set_transparency: ONE,
             trans_dist: true,
             drawn: false,
@@ -306,14 +336,20 @@ impl Char {
         let cam = cams.active();
         let whole = !self.trans_dist || cam.kind == crate::camera::kind::EYE;
         let b = FadeBox { width: self.width, height: self.height, far: FADE_FAR, fade: FADE_LEN };
-        let f = CharFade::by_camera(cams.volume(), self.set_transparency, whole, |hide| {
+        // Over by where the game stops them: nobody is seen standing still.
+        let boxes = [b, b.scaled(cams.reach()).over_by(FREEZE_DIST)];
+        let f = Faded::by_camera(cams.volume(), self.set_transparency, whole, boxes, |b, hide| {
             camera_transparency(cams.volume(), self.pos, player, cam.pos, cam.deg[1], b, hide)
         });
-        self.transparency = f.transparency;
-        self.shadow_t = f.shadow;
-        self.drawn = f.drawn;
+        self.transparency = f.game.transparency;
+        self.set_seen(f.seen);
         self.blend = self.affect.blend();
         self.drawn
+    }
+
+    /// What the port draws of a fade.
+    pub fn set_seen(&mut self, f: CharFade) {
+        (self.alpha, self.shadow_t, self.drawn) = (f.transparency, f.shadow, f.drawn);
     }
 
     /// `ccAnm::Draw` of the body as the last [`Char::fade`] left it, on the
@@ -327,7 +363,7 @@ impl Char {
                 shaded: self.hit_attribute & SHADED != 0,
                 clut_swaps: &self.clut_swaps,
                 fog: self.blend.into(),
-                ..BodyLook::new(ee::f(self.transparency), lights)
+                ..BodyLook::new(ee::f(self.alpha), lights)
             };
             self.body.draw_char(layers, to_screen, &self.play, self.pos, self.dirc, &look)
         });
@@ -355,12 +391,16 @@ mod tests {
             [[512.0, 0.0, 0.0, 0.0], [2048.0, 2048.0, 1000.0, 1.0], [0.0, -512.0, 0.0, 0.0], [0.0, 0.0, 2.0e6, 0.0]];
         let ws = rows.map(v);
         let at = |x: f32, y: f32| v([x, y, 0.0, 1.0]);
-        let bar = |pos, first| life_bar_pos(&ws, pos, 100f32.to_bits(), first);
+        let sight = Sight::new(&ws);
+        let bar = |pos, first| life_bar_pos(sight, pos, 100f32.to_bits(), first);
         assert_eq!(bar(at(0.0, 1024.0), false), (1, (256, 179)));
         assert_eq!(bar(at(0.0, 1024.0), true), (1, (256, 224)));
         // Past the right edge: 160 up, not 90.
         assert_eq!(bar(at(600.0, 1024.0), false), (2, (556, 144)));
         assert_eq!(bar(at(600.0, 1024.0), true), (2, (556, 224)));
         assert_eq!(bar(at(0.0, -1024.0), false).0, 0);
+        // On a picture 85 columns wider he is in it.
+        let wide = Sight { margin: 85, ..sight };
+        assert_eq!(life_bar_pos(wide, at(600.0, 1024.0), 100f32.to_bits(), false), (1, (556, 179)));
     }
 }

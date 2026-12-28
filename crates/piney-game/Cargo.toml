@@ -17,10 +17,11 @@ postcard.workspace = true
 blake3 = "1"
 zstd = "0.14"
 piney-sound.workspace = true
-piney-sound-classic.workspace = true
+piney-sound-modern.workspace = true
 piney-data.workspace = true
 piney-events.workspace = true
 piney-rules.workspace = true
+piney-mods.workspace = true
 piney-demo = { path = "../piney-demo" }
 piney-desktop.workspace = true
 piney-event = { path = "../piney-event" }
@@ -43,6 +44,9 @@ winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "
 pollster.workspace = true
 piney-controls.workspace = true
 webp-animation = "0.10.0"
+bcdec_rs = "0.2.1"
+unicode-normalization = "0.1.26"
+png.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 

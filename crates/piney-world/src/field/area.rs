@@ -9,7 +9,7 @@
 //! background are the field type's systems ([`crate::field::def::FieldDef`]).
 
 use piney_data::keyed::Keyed;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
@@ -24,13 +24,14 @@ use piney_desktop::assets::SceneFile;
 use piney_desktop::draw::layers::Layers;
 use piney_render::VertexEdits;
 
-use crate::area::AreaCore;
+use crate::area::{AreaCore, Corruption};
 use crate::chara::pose::Play;
 use crate::draw::{self, Draw, FLOOR_LAYER, OBJ_LAYER, OBJ2_LAYER, REF_LAYER};
 use crate::ee::{self, F, ONE, V4};
 use crate::field::ambient::Weather;
 use crate::field::def::FieldDef;
 use crate::hit::{HitModel, Hits};
+use crate::map::{Entries, MapModes, Mark};
 use crate::sprite::EffSprite;
 use crate::systems::{
     BuildCx, Carried, DrawCx, Drawn, FieldCx, MapEvent, MapView, Request, StepCx, Systems, paint, shorten,
@@ -51,6 +52,10 @@ const OBJ2_FAR: F = 0x4616_0000;
 const OBJ2_FADE: F = 0x447a_0000;
 /// The chips drawn round the centre's: -6..5 each way.
 const WINDOW: i32 = 6;
+/// Not the game's: how far the draw distance moves an `FOBJECT2`'s fade out.
+/// Half the field's 48,000 off, its nearest copy is the one behind, so it is
+/// gone by there.
+const OBJ2_REACH: f32 = 24_000.0 / 9600.0;
 
 /// `FOBJECT2.type` values `WORLD::Draw` and `DrawObject` sort on.
 fn obj2_type(kind: Kind) -> u32 {
@@ -217,6 +222,12 @@ fn fade(d: F, near: F, far: F, len: F) -> F {
     if ee::lt(d, near) { ONE } else { ee::div(ee::sub(far, d), len) }
 }
 
+/// Not the game's: a visibility distance `d` scaled by the port's draw
+/// distance (exactly the game's own at 1).
+fn scaled_bits(d: F, reach: f32) -> F {
+    if reach == 1.0 { d } else { (f32::from_bits(d) * reach).to_bits() }
+}
+
 impl FieldArea {
     /// [`FieldArea::with_world`] on server 0, not hacked.
     pub fn new(
@@ -225,13 +236,13 @@ impl FieldArea {
         params: field::Params,
         field_rand: &mut Rng,
     ) -> Result<FieldArea> {
-        FieldArea::with_world(archive, volume, params, 2, 0, None, field_rand)
+        FieldArea::with_world(archive, volume, params, Corruption::NONE, 0, None, field_rand)
     }
 
     /// `WORLD::WORLD`, `Init` and `Generate` for `params` (a story area's
     /// `event` and `protect` set), reading the field's files and making the
-    /// field type's systems. `hack` is `WORLD_MAN` +0xf0 (`SetHackFlag`),
-    /// `server` `ccGame.server`; `centre` is `WORLD_MAN`'s centre as `Init`
+    /// field type's systems. `corruption` holds `WORLD_MAN` +0xf0
+    /// (`SetHackFlag`), `server` is `ccGame.server`; `centre` is `WORLD_MAN`'s centre as `Init`
     /// finds it (the last area's), the start when None: the flakes are
     /// wrapped about the player on the first frame either way. `fieldrand`
     /// is left as `Generate` leaves it.
@@ -239,7 +250,7 @@ impl FieldArea {
         archive: &Arc<Archive>,
         volume: Volume,
         params: field::Params,
-        hack: u32,
+        corruption: Corruption,
         server: i32,
         centre: Option<V4>,
         field_rand: &mut Rng,
@@ -253,15 +264,15 @@ impl FieldArea {
         let field = Keyed::with((volume, params), generated);
         // The field file (+0x6148): FIELD::SetCCS's models, SNOW's, the
         // minimap's texture; a hacked field's is fieldccs2's.
-        let weather = Weather { field_type: ft, b: params.weather, hack: hack as i32 };
+        let weather = Weather { field_type: ft, b: params.weather, corruption };
         let file = SceneFile::read(archive, weather.file(volume))?;
-        // isHacked other than 2: BGTBL2's background, light and fog.
-        let hacked = hack != 2 && tables.backgrounds.has_hacked(ft);
-        let bg_name = tables.backgrounds.file_name(ft, params.weather, hacked);
+        // Corrupted: BGTBL2's background and light.
+        let look = corruption.look();
+        let bg_name = tables.backgrounds.file_name(ft, params.weather, corruption.shows());
         let bg = SceneFile::read(archive, &bg_name)?;
         let eff = SceneFile::read(archive, tables.effect_ccs).ok();
-        let key = field::SceneKey { volume, params, file: file.stem.clone(), background: bg_name, hacked };
-        let scene = Keyed::made_by(key, |_| field.scene_of(tables, &file.ccs, &bg.ccs, hacked))?;
+        let key = field::SceneKey { volume, params, file: file.stem.clone(), background: bg_name, look };
+        let scene = Keyed::made_by(key, |_| field.scene_of(tables, &file.ccs, &bg.ccs, look))?;
         let hit_models = crate::hit::HitModel::read(volume, &file)?;
         let mut model_hits = Vec::new();
 
@@ -391,6 +402,7 @@ impl FieldArea {
             fog: Some(fog_params(&scene.background.fog)),
             volume,
             objects: Vec::new(),
+            reach: 1.0,
         };
 
         let heights = crate::hit::Heights::Field(field.clone());
@@ -540,29 +552,39 @@ impl FieldArea {
     /// The chips `DrawObject` and `DrawMesh` walk: -6..5 round the centre's,
     /// x outer, each wrapped into 0..39 once.
     fn window(&self) -> Vec<(u32, u32)> {
+        self.chips_round(WINDOW)
+    }
+
+    /// Not the game's: the chips drawn at the port's draw distance, the
+    /// game's own at 1. Past it they go one chip further than the land's
+    /// fade, so that the land is gone before it ends; the whole field is
+    /// 40 a side.
+    fn drawn_window(&self) -> Vec<(u32, u32)> {
+        let reach = self.core.lights.reach;
+        let half = if reach > 1.0 { (WINDOW as f32 * reach).ceil() as i32 + 1 } else { WINDOW };
+        self.chips_round(half.min(field::CHIPS as i32 / 2))
+    }
+
+    /// The chips `-half..half` round the centre's, x outer, each wrapped.
+    fn chips_round(&self, half: i32) -> Vec<(u32, u32)> {
+        const CHIPS: i32 = field::CHIPS as i32;
         let (cx, cy) = self.centre_chip();
-        let wrap = |v: i32| -> u32 {
-            (if v >= 40 {
-                v - 40
-            } else if v < 0 {
-                v + 40
-            } else {
-                v
-            }) as u32
-        };
-        let mut out = Vec::with_capacity(144);
-        for x in cx - WINDOW..cx + WINDOW {
-            for y in cy - WINDOW..cy + WINDOW {
-                out.push((wrap(x), wrap(y)));
-            }
-        }
-        out
+        let side = move |c: i32| (c - half..c + half).map(|v| v.rem_euclid(CHIPS) as u32);
+        side(cx).flat_map(|x| side(cy).map(move |y| (x, y))).collect()
     }
 
     /// `FOBJECT::Draw` (gcmn 0x005b0e90) up to the draw: its place nearest
     /// the player, the fade by its distance across the ground, the hit
     /// matrix and `HitEnable`, the anm stepped.
     fn fobject_step(&mut self, k: usize, player: V4) {
+        let pos = self.fobject_place(k, player);
+        self.set_hit_matrix(k, pos);
+        self.hit_enable(k);
+    }
+
+    /// [`FieldArea::fobject_step`] but for its hit: all of it that a chip
+    /// only the port draws has. The place it returns is its own.
+    fn fobject_place(&mut self, k: usize, player: V4) -> V4 {
         let d = w2p(self.objects[k].wp, player, BOUNDS);
         let pos = p2w(d, player, BOUNDS);
         let dist = ground_dist(self.core.hits.volume, d);
@@ -573,10 +595,11 @@ impl FieldArea {
         if let Some(p) = &mut o.play {
             p.forward(&file);
         }
-        o.alpha = fade(dist, OBJ_NEAR, OBJ_FAR, OBJ_FADE);
+        // Not the game's: the port's draw distance moves the fade out with it.
+        let r = self.core.lights.reach;
+        o.alpha = fade(dist, scaled_bits(OBJ_NEAR, r), scaled_bits(OBJ_FAR, r), scaled_bits(OBJ_FADE, r));
         o.disp = true;
-        self.set_hit_matrix(k, pos);
-        self.hit_enable(k);
+        pos
     }
 
     /// `FOBJECT2::Draw` (gcmn 0x005b13f0) up to the draw: beyond 9,600 its
@@ -589,12 +612,18 @@ impl FieldArea {
         let o = &mut self.objects[k];
         o.dist = dist;
         o.disp = true;
-        if !ee::le(dist, OBJ2_FAR) {
-            o.disp = false;
-            // Only a bare clump's hit is taken off here.
-            if o.play.is_none() {
-                self.hit_disable(k);
-            }
+        let r = self.core.lights.reach.min(OBJ2_REACH);
+        let near = ee::le(dist, OBJ2_FAR);
+        // Not the game's: the port's draw distance draws it further off,
+        // its hit as the game has it there.
+        o.disp = near || ee::le(dist, scaled_bits(OBJ2_FAR, r));
+        // Only a bare clump's hit is taken off here.
+        let bare = o.play.is_none();
+        if !near && bare {
+            self.hit_disable(k);
+        }
+        let o = &mut self.objects[k];
+        if !o.disp {
             return;
         }
         o.pos = [pos[0], pos[1], pos[2], ONE];
@@ -602,10 +631,12 @@ impl FieldArea {
         if let Some(p) = &mut o.play {
             p.forward(&file);
         }
-        o.alpha = fade(dist, OBJ2_NEAR, OBJ2_FAR, OBJ2_FADE);
+        o.alpha = fade(dist, scaled_bits(OBJ2_NEAR, r), scaled_bits(OBJ2_FAR, r), scaled_bits(OBJ2_FADE, r));
         let pos = o.pos;
-        self.hit_enable(k);
-        self.set_hit_matrix(k, pos);
+        if near {
+            self.hit_enable(k);
+            self.set_hit_matrix(k, pos);
+        }
     }
 
     /// `WORLD::Draw`'s object passes, as they change state: `DrawObject`
@@ -631,6 +662,17 @@ impl FieldArea {
                 self.hit_disable(k);
                 self.fobject_step(k, player);
                 drawn.push((k, OBJ_LAYER));
+            }
+        }
+        // Not the game's: the chips past its window at the port's draw
+        // distance, drawn and no more.
+        if self.core.lights.reach > 1.0 {
+            let own: HashSet<_> = self.window().into_iter().collect();
+            for c in self.drawn_window().into_iter().filter(|c| !own.contains(c)) {
+                if let Some(&k) = self.fobj.get(&c) {
+                    self.fobject_place(k, player);
+                    drawn.push((k, OBJ_LAYER));
+                }
             }
         }
         for i in 0..self.fobj2.len() {
@@ -670,10 +712,11 @@ impl FieldArea {
     /// the fog of each piece. With `step` false (the tasks asleep under a
     /// menu) everything is drawn as the last frame left it.
     pub fn draw(&mut self, layers: &mut Layers, to_screen: Mat4, player: V4, _eye: V4, step: bool) {
-        layers.older(0, depth_shades());
+        let reach = self.core.lights.reach;
+        layers.older(0, depth_shades(self.core.hits.volume, reach));
         // VU1 fogs each vertex by its depth (`SetFog` as the background
         // row gives it), the same for every piece.
-        let fog = depth_fog(&self.scene.background.fog);
+        let fog = depth_fog(&self.scene.background.fog, reach);
         let fog_at = |_: Vec3| fog;
         if step {
             self.drawn = self.step_objects(player);
@@ -749,10 +792,17 @@ impl FieldArea {
         // copy nearest the player (`FIELD_MESH::draw`'s and `FCOVER::Draw`'s
         // `sceVu0UnitMatrix` and `TransMatrix`), culled beyond 8,400 and
         // faded from 6,700 to 7,200 (covers within 7,200).
+        // Not the game's: the port's draw distance moves the culls, the
+        // fade and the window's span out with it.
         let tile_fade = |d: f32| {
-            if d < field::FADE_FROM { 1.0 } else { ((field::COVER_RANGE - d) / 500.0).clamp(0.0, 1.0) }
+            if d < field::FADE_FROM * reach {
+                1.0
+            } else {
+                ((field::COVER_RANGE * reach - d) / (500.0 * reach)).clamp(0.0, 1.0)
+            }
         };
-        let window = self.window();
+        let window = self.drawn_window();
+        let shown: HashSet<_> = window.iter().copied().collect();
         if let Some(model) = self.ground_model {
             for &(x, y) in &window {
                 let i = (x * field::CHIPS as u32 + y) as usize;
@@ -761,7 +811,7 @@ impl FieldArea {
                     continue;
                 }
                 let (pos, d) = Self::nearest(t.pos, player);
-                if d > field::TILE_RANGE {
+                if d > field::TILE_RANGE * reach {
                     continue;
                 }
                 let world = piney_data::vu0::to_mat4(&piney_data::vu0::translation(pos));
@@ -787,11 +837,11 @@ impl FieldArea {
         for (i, c) in self.scene.covers.iter().enumerate() {
             let Some(model) = self.cover_models[i] else { continue };
             let chip = &self.field.covers[i];
-            if !window.contains(&(chip.x, chip.y)) {
+            if !shown.contains(&(chip.x, chip.y)) {
                 continue;
             }
             let (pos, d) = Self::nearest(c.pos, player);
-            if d > field::COVER_RANGE {
+            if d > field::COVER_RANGE * reach {
                 continue;
             }
             let world = piney_data::vu0::to_mat4(&piney_data::vu0::translation(pos));
@@ -1018,6 +1068,7 @@ impl crate::area::AreaMap for FieldArea {
     /// `WORLD::Draw` and `DrawEffect`: the ground and objects round the
     /// centre, TOBJ's start once, the weather and background, their sprites.
     fn disp(&mut self, cx: &mut crate::area::Disp) {
+        self.core.lights.reach = cx.camera.list.reach();
         self.ofs = self.core.hits.center;
         let v = MapView::of(cx.camera, cx.player, cx.odd);
         self.draw(cx.layers, cx.to_screen, v.player, v.eye(), cx.awake);
@@ -1063,6 +1114,12 @@ impl crate::area::AreaMap for FieldArea {
     fn minimap(&mut self, f: &mut crate::area::MapFrame) -> bool {
         crate::map::field_minimap(self, f)
     }
+
+    fn map_hidden(&self, modes: &MapModes, ents: &Entries, _: V4) -> Option<Vec<Mark>> {
+        let map = self.map.as_ref().filter(|_| modes.field != 2)?;
+        let portals = if map.map_flag { 0 } else { ents.circles.len() };
+        Some((0..portals).map(Mark::Portal).collect())
+    }
 }
 
 /// The field's layer for `WORLD_MAN::SetActiveLayer(k)` (the jump table at
@@ -1089,8 +1146,8 @@ pub fn active_layer(layer: i16) -> u8 {
 
 /// `ccDrawEnv::SetFog(near, far, 0, percent, colour)` as VU1 fogs each
 /// vertex by its depth.
-pub fn set_fog(fog: &field::Fog) -> piney_render::DepthFog {
-    fog_params(fog).depth()
+pub fn set_fog(fog: &field::Fog, reach: f32) -> piney_render::DepthFog {
+    fog_params(fog).depth(reach)
 }
 
 /// `WORLD::Init`'s `cc3d->SetFog(near, far, 0, percent, colour)`.
@@ -1105,17 +1162,25 @@ pub fn fog_params(fog: &field::Fog) -> crate::town::FogParams {
 /// into a small texture and draws it back over every pixel farther than
 /// 3,000 (then 6,000), blended at 0x48: the ground, objects and sky are
 /// softened with distance, not the characters or effects (docs/engine/field.md).
-fn depth_shades() -> Vec<piney_render::Cmd> {
-    use piney_desktop::draw::noiz::Sampling;
-    [(8, 7, 3000.0f32), (7, 6, 6000.0)]
-        .into_iter()
-        .map(|(tw, th, z)| piney_render::Cmd::Prim(Sampling::shade_own(tw, th, z.to_bits(), 0x4880_8080).prim()))
-        .collect()
+/// Japan's Vol. 1 (InfJp SLPS_251.21:0x001957f8) reads the picture in blocks
+/// of 2, then 4 texels instead, at 0x30: `SetShade(2, 3000, 0x30808080)`.
+fn depth_shades(volume: Volume, reach: f32) -> Vec<piney_render::Cmd> {
+    use piney_desktop::draw::noiz::{EffView, Sampling};
+    // Not the game's: the port's draw distance moves the softening out
+    // with it (exactly the game's depths at 1).
+    let (near, far) = ((3000.0f32 * reach).to_bits(), (6000.0f32 * reach).to_bits());
+    let shades = if volume.first() {
+        [Sampling::shade(2, near, 0x3080_8080), Sampling::shade(4, far, 0x3080_8080)]
+    } else {
+        [Sampling::shade_own(8, 7, near, 0x4880_8080), Sampling::shade_own(7, 6, far, 0x4880_8080)]
+    };
+    let view = EffView::sys(volume);
+    shades.iter().map(|s| piney_render::Cmd::Prim(s.prim(&view))).collect()
 }
 
 /// [`set_fog`] as a model's fog.
-pub fn depth_fog(fog: &field::Fog) -> draw::Fogging {
-    draw::Fogging::Depth(set_fog(fog))
+pub fn depth_fog(fog: &field::Fog, reach: f32) -> draw::Fogging {
+    draw::Fogging::Depth(set_fog(fog, reach))
 }
 
 impl crate::camera::Camera {
@@ -1213,7 +1278,8 @@ mod tests {
         };
         let mut state = piney_desktop::SaveState::fresh();
         let mut f =
-            FieldArea::with_world(&archive, Volume::Inf, params, 2, 0, None, &mut state.main.field_rand).unwrap();
+            FieldArea::with_world(&archive, Volume::Inf, params, Corruption::NONE, 0, None, &mut state.main.field_rand)
+                .unwrap();
         assert_eq!(f.systems().get::<Tobj>().and_then(|t| t.tobj.as_ref()).map(|t| t.server), Some(0));
         assert_eq!(f.take_made(), [MapEvent::SeLoopStart]);
         let player = [24000f32.to_bits(), 24000f32.to_bits(), 0, 1f32.to_bits()];

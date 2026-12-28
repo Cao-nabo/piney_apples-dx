@@ -59,7 +59,7 @@ piney-apples --add-disc ISO  the disc checked and remembered (repeatable), then 
 piney-apples --page NAME     the window on library, database, saves, rules, settings, help or licenses
 piney-apples --status        each volume's state and whether a rebuild is due
 piney-apples --build         the remembered discs built, the progress printed
-piney-apples --start N [-- GAME ARGS]  volume N played as its Play does, waited for: 1-4, infection-jp or mutation-jp
+piney-apples --start N [-- GAME ARGS]  volume N played as its Play does, waited for: 1-4, or infection-jp, mutation-jp, outbreak-jp, quarantine-jp
 piney-apples --licenses FILE what it is built from and each licence, written to FILE
 piney-apples --play ARGS     game mode: the game itself (piney-game's arguments)
 Everything goes in piney-apples-data beside the program (an AppImage: beside the .AppImage file).";
@@ -124,7 +124,9 @@ fn parse(args: Vec<OsString>) -> Result<Run, String> {
             "--build" => h.build = true,
             "--start" => {
                 let v = it.next().and_then(|n| Volume::named(&n)).filter(|v| v.played());
-                let v = v.ok_or("--start wants a volume: 1 to 4, infection-jp or mutation-jp")?;
+                let v = v.ok_or(
+                    "--start wants a volume: 1 to 4, or infection-jp, mutation-jp, outbreak-jp, quarantine-jp",
+                )?;
                 let rest: Vec<String> = it.by_ref().collect();
                 let extra = match rest.split_first() {
                     Some((dash, more)) if dash == "--" => more.to_vec(),
@@ -216,6 +218,8 @@ pub(crate) fn first_size(screen: Option<(f32, f32)>) -> (f32, f32) {
 
 fn window(program: PathBuf, places: Places, add: Vec<PathBuf>, page: app::Page) -> ExitCode {
     let unwritable = config::writable(&places.root).err();
+    // Before the settings are read: a rule's line is taken once it is there.
+    piney_mods::load(&places.mods());
     gpui_platform::application().run(move |cx: &mut App| {
         let font = theme::load_fonts(cx);
         // 1180 by 760, or less on a smaller screen (a Steam Deck desktop
@@ -432,7 +436,9 @@ mod tests {
         );
         let h = parse(args(&["--start", "infection-jp"]));
         assert_eq!(h, Ok(Run::Headless(Headless { start: Some((Volume::InfJp, vec![])), ..Headless::default() })));
-        assert!(parse(args(&["--start", "7"])).is_err());
+        let h = parse(args(&["--start", "quarantine-jp"]));
+        assert_eq!(h, Ok(Run::Headless(Headless { start: Some((Volume::QuaJp, vec![])), ..Headless::default() })));
+        assert!(parse(args(&["--start", "9"])).is_err());
         assert!(parse(args(&["--frobnicate"])).is_err());
         // A build's process, as the window starts it.
         let b = parse(args(&["--build-job", "/d/build", "/discs/inf.iso", "/discs"])).unwrap();

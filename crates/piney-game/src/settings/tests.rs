@@ -164,6 +164,7 @@ disc_speed = 2.5 # a slow drive
     assert_eq!(s.main_volume(), 200);
     // The port's new settings were not in it: their defaults.
     assert_eq!(s.display().render_scale, 1);
+    assert_eq!(s.display().draw_distance, 1.0);
     assert!(s.display().vsync && !s.display().deflicker);
     // A menu's change stored: the hand-written line kept as it was, the
     // options written as numbers an older piney reads.
@@ -202,10 +203,23 @@ fn odd_values() {
 /// rest are handed back; the file is not touched.
 #[test]
 fn flags_override_the_file_for_the_run() {
-    let args = ["--iso", "x.iso", "--render-scale", "3", "--fullscreen", "--dvd", "--mute", "--voice", "jp"];
+    let args = [
+        "--iso",
+        "x.iso",
+        "--render-scale",
+        "3",
+        "--fullscreen",
+        "--draw-distance",
+        "1.25",
+        "--dvd",
+        "--mute",
+        "--voice",
+        "jp",
+    ];
     let (over, left) = cli::take(args.map(String::from)).unwrap();
     assert_eq!(left, ["--iso", "x.iso", "--mute"]);
     assert_eq!(over.get(Key::RenderScale), Value::Int(3));
+    assert_eq!(over.get(Key::DrawDistance), Value::Float(1.25));
     assert_eq!(over.get(Key::Fullscreen), Value::Bool(true));
     assert_eq!(over.disc_speed(), Some(crate::extra::dvd::DEFAULT_SPEED));
     assert_eq!(over.get(Key::Voice), Value::Int(0));
@@ -215,6 +229,7 @@ fn flags_override_the_file_for_the_run() {
     let file = Settings::read("render_scale = 2\nfullscreen = false\nhud_scale = 0.75\nvsync = false\n");
     let run = file.with(&over);
     assert_eq!(run.display().render_scale, 3);
+    assert_eq!(run.display().draw_distance, 1.25);
     assert!(run.display().fullscreen);
     assert_eq!(run.display().hud_scale, 0.75);
     assert!(!run.display().vsync);
@@ -303,7 +318,12 @@ fn the_console() {
     assert!(console_value(Key::Vsync.setting(), "maybe").is_err());
     assert_eq!(console_value(Key::FpsCap.setting(), "75"), Ok(Value::Int(75)));
     assert!(console_value(Key::HudScale.setting(), "0.4").is_err());
+    let shape = Key::PictureShape.setting();
+    assert_eq!(console_value(shape, "wide"), Ok(Value::Int(2)));
+    assert_eq!(console_value(shape, "4:3"), console_value(shape, "0"));
+    assert_eq!(console_value(shape, "tall"), Err("picture_shape 4:3, stretched, wide".into()));
     let help = console_help();
+    assert!(help.lines().any(|l| l.starts_with("picture_shape [4:3|stretched|wide]  ")));
     assert!(help.lines().any(|l| l.starts_with("fullscreen [on|off]  ") && l.contains("--fullscreen")));
     assert!(help.lines().any(|l| l.starts_with("render_scale [N]  ")));
     assert!(!help.contains("main_volume"));
@@ -345,6 +365,14 @@ fn rule_lines_and_the_old_rows() {
     let c = rule_lines(&std::fs::read_to_string(&path).unwrap());
     assert!(c.is_on(&piney_rules::bundled::fortune_wire::MANIFEST) && c.is_on(dr));
     assert_eq!(c.on.get("old_worlds"), None, "taken out: its default");
+    // A rule's own setting: a choice's name, kept as it was written.
+    store_rules(&path, &[("rule.upgrade_hints.by".into(), Some("stats".into()))]).unwrap();
+    store_rules(&path, &[("rule.upgrade_hints.lists".into(), Some("off".into()))]).unwrap();
+    let t = std::fs::read_to_string(&path).unwrap();
+    assert!(t.contains("\nrule.upgrade_hints.by = stats\nrule.upgrade_hints.lists = off\n"), "{t}");
+    let c = rule_lines(&t);
+    assert_eq!(c.lines_since(Some(&rule_lines(""))).len(), 4, "two switches, two settings: {c:?}");
+    assert_eq!(rule_lines("rule.upgrade_hints.by = luck\n"), rule_lines(""), "not one it takes");
     assert_eq!(Settings::load(&path).unwrap().main_volume(), 8);
 }
 
@@ -428,19 +456,35 @@ fn settings_go_through_postcard() {
 #[test]
 fn whole_hud_or_split_hud_sizing() {
     let mut s = Settings::default();
-    assert_eq!(s.display().hud(), crate::mode::Hud { scale: 1.0, minimap: 1.0 });
+    let wide = (1920, 1080);
+    assert_eq!(s.display().hud(wide), crate::mode::Hud { scale: 1.0, minimap: 1.0, margin: 0, draw_distance: 1.0 });
     // Whole HUD: Party panels and Minimap size (left as 0.6 and 0.5) do
     // not reach the game.
     s.set(Key::HudScale, Value::Float(0.8));
     s.set(Key::PartyPanelScale, Value::Float(0.6));
     s.set(Key::MinimapScale, Value::Float(0.5));
-    assert_eq!(s.display().hud(), crate::mode::Hud { scale: 0.8, minimap: 1.0 });
+    assert_eq!(s.display().hud(wide), crate::mode::Hud { scale: 0.8, minimap: 1.0, margin: 0, draw_distance: 1.0 });
     // Split HUD sizing: Whole HUD (left as 0.8) does not reach the game;
     // the minimap's own 0.5 against a 1.0 party panel is half of that.
     s.set(Key::SplitHudSizing, Value::Bool(true));
     s.set(Key::PartyPanelScale, Value::Float(1.0));
-    assert_eq!(s.display().hud(), crate::mode::Hud { scale: 1.0, minimap: 0.5 });
+    assert_eq!(s.display().hud(wide), crate::mode::Hud { scale: 1.0, minimap: 0.5, margin: 0, draw_distance: 1.0 });
     assert_eq!(Key::MinimapScale.setting().section, Section::Display);
+}
+
+/// Only the wide shape takes more of the scene, as much as the window has
+/// room for; the stretched one is the presenter's alone.
+#[test]
+fn the_picture_s_shape() {
+    use piney_render::Shape::{Kept, Stretched};
+    let of = |text: &str, window| {
+        let d = Settings::read(text).display();
+        (d.hud(window).margin, d.fit())
+    };
+    assert_eq!(of("", (1920, 1080)), (0, Kept));
+    assert_eq!(of("picture_shape = 1\n", (1920, 1080)), (0, Stretched));
+    assert_eq!(of("picture_shape = 2\n", (1920, 1080)), (85, Kept));
+    assert_eq!(of("picture_shape = 2\n", (1280, 960)), (0, Kept));
 }
 
 /// Japan's Vol. 1 has no byte for the voice, the towns' map, the movies' text
@@ -473,7 +517,7 @@ fn japans_vol_1_leaves_the_four_options_it_has_not() {
 }
 
 /// Japan's Vol. 2 keeps the towns' map where America's discs keep the voice,
-/// and Vol. 3 the field's camera after it.
+/// and Vols. 3 and 4 the field's camera after it.
 #[test]
 fn japans_later_volumes_keep_two_options_at_their_own_places() {
     let kept = |volume| {
@@ -483,4 +527,5 @@ fn japans_later_volumes_keep_two_options_at_their_own_places() {
     };
     assert_eq!(kept(Volume::MutJp), [1, 0, 0, 0, 0, 0]);
     assert_eq!(kept(Volume::OutJp), [1, 0, 0, 1, 0, 0]);
+    assert_eq!(kept(Volume::QuaJp), [1, 0, 0, 1, 0, 0]);
 }

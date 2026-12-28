@@ -105,7 +105,10 @@ pub struct Display {
     /// The window's size out of fullscreen, in logical pixels.
     pub window: (u32, u32),
     pub renderer: Renderer,
+    /// Not the game's: bodies with curved triangles, on Modern.
+    pub rounder: bool,
     pub render_scale: u32,
+    pub shape: PictureShape,
     pub vsync: bool,
     /// 0 for no cap.
     pub fps_cap: u32,
@@ -121,21 +124,54 @@ pub struct Display {
     /// own part (true) ([`Display::hud`]).
     pub split_hud_sizing: bool,
     pub deflicker: bool,
+    /// Not the game's: the draw distance multiplier, 1 the game's own.
+    pub draw_distance: f32,
+    /// Not the game's: far textures from their smaller levels.
+    pub smooth_far: bool,
+    /// Not the game's: the mods' pictures in its textures' place.
+    pub mod_textures: bool,
+    /// Not the game's: how often a texture without one is doubled in size.
+    pub enlarge_textures: u32,
 }
 
 impl Display {
-    /// The HUD's size and the minimap's share of it, as the game takes
-    /// them. In Split HUD sizing, `FieldUi::hud_scale` is spent on the
-    /// party panels and `FieldUi::minimap_scale` on the minimap's own
+    /// The HUD's size, the minimap's share of it and the picture's margin in
+    /// a window of `width` by `height`, as the game takes them. In Split HUD
+    /// sizing (DX addition, not upstream), `FieldUi::hud_scale` is spent on
+    /// the party panels and `FieldUi::minimap_scale` on the minimap's own
     /// share of that, so a minimap of `minimap_scale` on its own, not a
     /// share of the party panels, needs `minimap_scale / party_panel_scale`.
-    pub fn hud(&self) -> crate::mode::Hud {
-        if self.split_hud_sizing {
-            crate::mode::Hud { scale: self.party_panel_scale, minimap: self.minimap_scale / self.party_panel_scale }
+    pub fn hud(&self, (width, height): (u32, u32)) -> crate::mode::Hud {
+        let margin = match self.shape {
+            PictureShape::Wide => piney_render::margin_of(width, height),
+            PictureShape::Original | PictureShape::Stretched => 0,
+        };
+        let (scale, minimap) = if self.split_hud_sizing {
+            (self.party_panel_scale, self.minimap_scale / self.party_panel_scale)
         } else {
-            crate::mode::Hud { scale: self.hud_scale, minimap: 1.0 }
+            (self.hud_scale, 1.0)
+        };
+        crate::mode::Hud { scale, minimap, margin, draw_distance: self.draw_distance }
+    }
+
+    /// How the picture is laid on the window.
+    pub fn fit(&self) -> piney_render::Shape {
+        match self.shape {
+            PictureShape::Stretched => piney_render::Shape::Stretched,
+            PictureShape::Original | PictureShape::Wide => piney_render::Shape::Kept,
         }
     }
+}
+
+/// `picture_shape` (docs/port/widescreen.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PictureShape {
+    /// The PS2's 4:3.
+    Original,
+    /// The same picture pulled to the window's shape.
+    Stretched,
+    /// The World with more of it at both sides.
+    Wide,
 }
 
 impl Settings {
@@ -275,6 +311,11 @@ impl Settings {
         self.get(Key::MainVolume).as_int() as i16
     }
 
+    /// Whether the sound is made the modern way ([`Key::Sound`]).
+    pub fn modern_sound(&self) -> bool {
+        self.get(Key::Sound) == Value::Int(1)
+    }
+
     /// The disc's speed between areas, when above 0 (`crate::extra::dvd`).
     pub fn disc_speed(&self) -> Option<f64> {
         Some(self.get(Key::DiscSpeed).as_float()).filter(|&v| v > 0.0)
@@ -289,7 +330,13 @@ impl Settings {
                 Value::Int(1) => Renderer::Modern,
                 _ => Renderer::Classic,
             },
+            rounder: self.get(Key::Rounder).as_bool(),
             render_scale: int(Key::RenderScale),
+            shape: match self.get(Key::PictureShape) {
+                Value::Int(1) => PictureShape::Stretched,
+                Value::Int(2) => PictureShape::Wide,
+                _ => PictureShape::Original,
+            },
             vsync: self.get(Key::Vsync).as_bool(),
             fps_cap: int(Key::FpsCap),
             hud_scale: self.get(Key::HudScale).as_float() as f32,
@@ -297,6 +344,13 @@ impl Settings {
             party_panel_scale: self.get(Key::PartyPanelScale).as_float() as f32,
             split_hud_sizing: self.get(Key::SplitHudSizing).as_bool(),
             deflicker: self.get(Key::Deflicker).as_bool(),
+            draw_distance: self.get(Key::DrawDistance).as_float() as f32,
+            smooth_far: self.get(Key::SmoothFar).as_bool(),
+            mod_textures: self.get(Key::ModTextures).as_bool(),
+            enlarge_textures: match self.get(Key::EnlargeTextures) {
+                Value::Int(n) => n.clamp(0, 2) as u32,
+                _ => 0,
+            },
         }
     }
 
@@ -382,7 +436,7 @@ fn text(old: &str, changes: &[(Key, Option<Value>)], rule_changes: &[(String, Op
             None => match rule_name(name) {
                 Some(r) if r == name => set_rule(&mut rules, r, Some(line.trim().to_string())),
                 Some(r) => {
-                    let v = piney_rules::Value::parse(value).map_or(value.to_string(), |v| v.to_string());
+                    let v = piney_rules::Value::parse(value);
                     let l = format!("{r} = {v}");
                     set_rule(&mut rules, r, Some(l));
                 }
@@ -442,7 +496,9 @@ pub fn console_help() -> String {
 
 /// The console's word for `s`: its value from `arg`, refused out of range.
 pub fn console_value(s: &Setting, arg: &str) -> Result<Value, String> {
+    let word = s.words().iter().find(|(w, _)| w.eq_ignore_ascii_case(arg)).map(|&(_, v)| v);
     let raw = match s.kind {
+        _ if word.is_some() => word,
         Kind::Switch => match arg {
             "on" => Some(Value::Bool(true)),
             "off" => Some(Value::Bool(false)),

@@ -327,18 +327,6 @@ pub trait Mode {
     /// (docs/port/rules.md), handed to the game every frame.
     fn set_rules(&mut self, _config: &piney_rules::Config) {}
 
-    /// Not the game's: `Key::HoldToAttack`'s switch, handed to the game
-    /// every frame (`EvHost::player_skill_step`'s own `push` vs `repeat`).
-    fn set_hold_to_attack(&mut self, _on: bool) {}
-
-    /// Not the game's: `Key::PortalClearBonus`'s percent, handed to the
-    /// game every frame (`piney_world::combat::Combat::portal_clear_bonus_pct`).
-    fn set_portal_clear_bonus_pct(&mut self, _pct: i32) {}
-
-    /// Not the game's: `Key::BenchedExpShare`'s percent, handed to the
-    /// game every frame (`piney_world::combat::Combat::bench_exp_pct`).
-    fn set_bench_exp_pct(&mut self, _pct: i32) {}
-
     /// Not the game's: `Key::InvertCameraY`'s switch, handed to the game
     /// every frame (`piney_world::camera::Camera::invert_pitch`).
     fn set_invert_camera_y(&mut self, _on: bool) {}
@@ -545,16 +533,20 @@ impl Mode for TestCard {
 
 /// Not the game's: the HUD drawn at `scale` of its size (0.5 to 1), and the
 /// minimap at `minimap` of that (0.5 to 1), so it can be smaller than the
-/// party's panels. 1 and 1 are the game's.
+/// party's panels, on a picture `margin` columns wider at each side
+/// (docs/port/widescreen.md). 1, 1 and 0 are the game's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hud {
     pub scale: f32,
     pub minimap: f32,
+    pub margin: u16,
+    /// Not the game's: the visibility distances' multiplier.
+    pub draw_distance: f32,
 }
 
 impl Default for Hud {
     fn default() -> Hud {
-        Hud { scale: 1.0, minimap: 1.0 }
+        Hud { scale: 1.0, minimap: 1.0, margin: 0, draw_distance: 1.0 }
     }
 }
 

@@ -439,6 +439,7 @@ fn main() {
                         spc: &mut r.spc,
                         gens: &mut r.gens,
                         own: None,
+                        rules: None,
                     };
                     let mut run_exp = piney_battle::rules::exp::RunExp::default();
                     r.combat.frame(&mut x, &mut NoFx, &mut run_exp);

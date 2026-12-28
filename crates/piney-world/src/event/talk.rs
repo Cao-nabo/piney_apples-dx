@@ -622,6 +622,10 @@ pub struct Targeting {
     /// game over, `ghoFlag` or `menuClrWait` held it. The map button
     /// itself is `piney-game`'s.
     pub map_test: bool,
+    /// Not the game's: the last frame came past the test of PERSONAL's
+    /// button, Kite alive, and asked for nothing: the player can act.
+    #[serde(default)]
+    pub free: bool,
     /// The last step of the game over ([`Ctrl::GameOver`]) once it began:
     /// the task has left its loop.
     pub over: Option<OverStep>,
@@ -652,12 +656,6 @@ pub struct Input {
     /// Pushed: action (+0x8404), personal menu (+0x8406), chat (+0x8408),
     /// option (+0x840a).
     pub action: bool,
-    /// DX addition, not upstream: the action button held long enough to
-    /// auto-repeat (`Key::HoldToAttack`, already false unless it's on),
-    /// for attacking an enemy without `action`'s single-press edge — never
-    /// used to (re)open a menu, only to keep swinging at a target already
-    /// fought this way.
-    pub action_repeat: bool,
     pub personal: bool,
     pub chat: bool,
     pub option: bool,
@@ -713,6 +711,12 @@ pub trait Host {
     /// kite, Some(target), 1, 0, ..)`. The next `skill_check` of the frame
     /// must see it.
     fn skill_request(&mut self, who: CharId);
+    /// Not the game's: whether the action button counts as `pushed`, which
+    /// is the rules' to say (docs/port/rules.md). `target` with its base
+    /// type flags. As the pad has it by default.
+    fn action_button(&mut self, pushed: bool, _target: Option<(CharId, u32)>, _in_battle: bool) -> bool {
+        pushed
+    }
     /// `ccCtrlRecoveryReq()`: [`RecoveryReqs::ctrl`], where the game runs
     /// it. Nothing by default.
     fn recovery(&mut self) {}
@@ -858,6 +862,7 @@ impl Targeting {
     ) -> Out {
         let mut out = Out { step: None, pl_attack: input.pl_attack, pause: None };
         self.map_test = false;
+        self.free = false;
         let over = match self.over {
             Some(s) => Some(s.next(leader.volume)),
             None => (annihilated(&b.party) || b.compulsion_game_over).then_some(OverStep::Close),
@@ -971,12 +976,12 @@ impl Targeting {
         if b.kite.cond.dead != 0 {
             return if early { out } else { self.clear_attack(out) };
         }
-        // DX addition, not upstream: `action_repeat` (the action button
-        // held, `Key::HoldToAttack`) admits only the enemy-attack branch
-        // below, same as a genuine `action` press would — the no-target
-        // pause toggle and opening a menu both still need a real press,
-        // so holding near an NPC or a chest does not keep reopening it.
-        if (input.action || input.action_repeat) && host.check_operate(9) {
+        // The target's base->type, as last seen for one gone from the lists.
+        let seen = self.target.and_then(|t| {
+            let seen = self.seen.filter(|&(w, _)| w == t).map(|(_, f)| f);
+            listed(Some(t)).map(|i| cands[i].flags).or(seen).map(|f| (t, f))
+        });
+        if host.action_button(input.action, seen, game.in_battle != 0) && host.check_operate(9) {
             let Some(t) = self.target else {
                 if input.action {
                     // No target: the player's pauseSW off, state 0.
@@ -984,10 +989,7 @@ impl Targeting {
                 }
                 return out;
             };
-            // cmndTarget->base->type, as last seen for a target gone from
-            // the lists.
-            let seen = self.seen.filter(|&(w, _)| w == t).map(|(_, f)| f);
-            if let Some(f) = listed(Some(t)).map(|i| cands[i].flags).or(seen) {
+            if let Some((_, f)) = seen {
                 if let Some(menu) = menu_for(f) {
                     if input.action {
                         self.in_menu = true;
@@ -1006,6 +1008,7 @@ impl Targeting {
             out.pl_attack = false;
             self.fix = false;
         }
+        self.free = out.step.is_none();
         out
     }
 
@@ -1148,7 +1151,6 @@ mod tests {
             pow_l,
             eye,
             action,
-            action_repeat: false,
             personal: false,
             chat: false,
             option: false,

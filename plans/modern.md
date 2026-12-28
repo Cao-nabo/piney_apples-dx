@@ -39,14 +39,18 @@ game depends only on the cores; which backend runs is a setting.
 | system | core (the contract) | Classic | Modern |
 | --- | --- | --- | --- |
 | picture | `piney-render` (made): the frame types (what the game asks to draw), the files they name, and with its `gpu` feature the `Renderer` trait, the device and the window's presenter | `piney-render-classic` (made): the GS drawn as the GS did | `piney-render-modern` (made, worklog 716): retained GPU resources, shader skinning and lighting; then the render graph |
-| sound | `piney-sound` (made): everything checked against the game: the EE sound driver, the MIDI sequencer, the synthesizer's note, envelope and pitch logic, `se3d`, the voice and stream commands; its output is the SPU2 register-write stream plus the stream and voice PCM requests; an `AudioBackend` trait and the device output (cpal) | `piney-sound-classic` (made): the SPU2 model (2 x 24 voices, Gaussian interpolation, the SPU2 reverb) consuming those register writes | `piney-sound-modern`: the same writes read as voice events (key on and off, pitch, ADSR, volume, sample address) into a modern mixer with decoded PCM, buses, resampling and spatial audio |
+| sound | `piney-sound` (made): everything checked against the game: the EE sound driver, the MIDI sequencer, the synthesizer's note, envelope and pitch logic, `se3d`, the voice and stream commands; its output is the SPU2 register-write stream plus the stream and voice PCM requests; an `AudioBackend` trait and the device output (cpal) | `piney-sound-classic` (made): the SPU2 model (2 x 24 voices, Gaussian interpolation, the SPU2 reverb) consuming those register writes | `piney-sound-modern` (made, worklog 785): the SPU2's voices read with a band-limited kernel, sliding volumes, a limiter; then buses and spatial audio |
 
 - The cut lies where the checks against the game already stop: the frame
   for the picture, the SPU2 register writes for the sound (what
   `tools/iopemu.py` and `tools/sound_ee.py` compare). So moving to the
   cores changes no checked behaviour; it is files moving between crates.
 - Backends never depend on each other or on the game; only on their core
-  (and `piney-data` for assets).
+  (and `piney-data` for assets). The modern sound is the exception: the
+  synthesizer reads the SPU2's envelopes and ends back to choose its voices,
+  and a save state must load whichever way it is heard, so
+  `piney-sound-modern` runs `piney-sound-classic`'s SPU2 and only hears its
+  voices its own way (worklog 785).
 - Shared GPU plumbing both renderers use (the device and surface, the
   headless device, texture decode from CCS) lives in the core, so the two
   backends do not grow two copies of it.
@@ -86,23 +90,32 @@ game depends only on the cores; which backend runs is a setting.
    material and state, with the draw order kept where the game's blending
    depends on it, wait for a frame's cost on a real card to be known: at
    50 to 450 draws a frame the encode no longer asks for it.
-4. **A render graph.** The frame-buffer tricks become passes: the boss
-   blur and other feedback, water and heat haze sampling the scene colour,
-   the game-over squeeze, fades, the deflicker filter, shadows. Each pass
-   names its inputs and outputs; no ad-hoc copies.
+4. **A render graph** (measured 2026-12-25 and not needed; the shadows made
+   cheap instead, worklog 762). `Canvas::steps` is the graph already: every
+   copy and shadow pass is a named step between the draws. A frame has two
+   to four passes and at most two copies (the water's in three towns, the
+   two shrunk ones in the fields), each read by a draw, so there is nothing
+   to merge or drop.
 
    Where VU0 and VU1 land. VU0 maths whose results the game reads back
    (hit and collision matrices, the camera, anything in game state) stays
-   in the core, on the shared EE/VU0 ops, in both renderers. VU1's
-   programs and the VU0 maths that only feed the picture (the light
-   matrix, the shadow volume's build, skin palettes) become GPU passes in
-   Modern. Classic keeps the exact Rust ports, which stay the reference
-   Modern's passes are checked against.
-5. **Resolution and aspect.** Draw at the window's resolution and any
-   aspect ratio: widescreen with the field of view widened, the HUD
-   anchored to its corners (the HUD scale already moves that way); MSAA
-   or TAA; mipmaps and anisotropic filtering where the game sampled
-   nearest; optional texture upscaling.
+   in the core, on the shared EE/VU0 ops, in both renderers. The shadow
+   volumes stay there too: a draw reads what the last one left in VU1's
+   memory, so they run in order, and saved states hold it. What only feeds
+   the picture (the lighting, the skins) is on the GPU in Modern. Classic
+   keeps the exact Rust ports, the reference Modern is checked against.
+5. **Resolution and aspect.** Widescreen is done, in both renderers
+   (worklog 764, docs/port/widescreen.md): more of The World at both
+   sides, the HUD in the wider picture's corners. So is a longer draw
+   distance (worklogs 767 to 769, docs/engine/field-walk.md), to 300 %,
+   nearly half a field each way, and drawing alone: no hit, roll or step
+   past the game's own. Anti-aliasing is the render scale (worklog 770,
+   docs/port/renderers.md): what is drawn past the window's size is
+   averaged down. Far textures can be smoothed (worklog 771), a setting,
+   as the game reads them all at full size. A mod can bring textures of
+   its own, of any size, and the others can be enlarged as they are
+   drawn (GH 94, docs/port/textures.md). Left: what the draw distance,
+   the smoothing and larger textures cost a real card.
 6. **Frame pacing.** The game ticks at its own 30 or 60 Hz; the renderer
    runs at the display's rate and interpolates transforms, the camera and
    animation between ticks. Game state is never interpolated.
@@ -116,22 +129,27 @@ game depends only on the cores; which backend runs is a setting.
    `MDL_obj_05lod` (3,879 and 1,062 triangles for 6,777 and 3,676), drawn
    when the camera is well north of them, the gate one arrives at included.
    Modern draws the full ones at any distance (done, worklog 717).
-   Finer characters are extras: the bodies smoothed on the GPU (curved
-   triangles from the stored normals), and replacement models in a texture
-   pack's way.
+   Modern can also draw the bodies rounder than their models (done,
+   worklog 783, GH 105): curved triangles from the stored normals, a
+   setting. Left: replacement models in a texture pack's way.
 
 ## Sound
 
-1. **No lock in the callback.** The game thread sends commands over a
-   lock-free queue; the audio thread owns the mixer. No allocation on the
-   audio thread (rust-cleanup.md section 5 has the current ones).
-2. **Decode once.** ADPCM samples decoded to PCM when a bank loads, cached;
-   streams (BGM.BIN, voices, the movies' sound) decoded on a worker thread
-   ahead of playback.
-3. **A modern mixer.** A bus graph (music, effects, voices, ambience)
-   with its own volumes in the Option menu; high-quality resampling to the
-   device's own rate in place of the SPU2's Gaussian table; a limiter on
-   the master.
+1. **No lock in the callback** (done, worklog 784). A thread of its own
+   renders the mixer ahead into a ring, and the device's callback only
+   copies from it. The game keeps its lock on the mixer: save states, the
+   answers the game waits for and the tests all use it at once, which a
+   queue of commands would have to be asked back for.
+2. **Streams off the game's thread.** Dropped (worklog 785), and with it
+   decoding the banks' samples once: a minute of music renders in 0.45 s,
+   the decoding a part of it, and a `BGM.BIN` track is plain PCM, read
+   whole in 11 to 31 ms the few times one starts.
+3. **A modern mixer.** Done (worklog 785): a band-limited kernel in place of
+   the SPU2's Gaussian table and to the device's own rate, a limiter on the
+   master. Left: volumes of their own for voices and ambience.
+   A mod can bring music and voices of its own (worklog 786,
+   docs/port/sounds.md). Left: single samples in place of the sound
+   effects'.
 4. **The sequencer stays the game's.** The MIDI sequencer and the
    synthesizer's note, envelope and pitch logic keep the game's timing and
    values (that is what is checked against the IOP modules); only how a

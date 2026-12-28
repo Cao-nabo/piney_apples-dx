@@ -111,19 +111,12 @@ pub struct Session {
     /// Not the game's: the HUD's size ([`Mode::set_hud`]), handed to the
     /// field UI every frame.
     hud: crate::mode::Hud,
+    /// Not the game's: the frame is The World's own, shown with its margins
+    /// ([`crate::mode::Hud::margin`]); a held one's stays as it was.
+    wide: bool,
     /// Not the game's: the rules' switches and settings ([`Mode::set_rules`]),
     /// handed to the stage's save state every frame.
     rules: piney_rules::Config,
-    /// Not the game's: `Key::HoldToAttack`'s switch
-    /// ([`Mode::set_hold_to_attack`]), handed to the area every frame.
-    hold_to_attack: bool,
-    /// Not the game's: `Key::PortalClearBonus`'s percent
-    /// ([`Mode::set_portal_clear_bonus_pct`]), handed to the area every
-    /// frame.
-    portal_clear_bonus_pct: i32,
-    /// Not the game's: `Key::BenchedExpShare`'s percent
-    /// ([`Mode::set_bench_exp_pct`]), handed to the area every frame.
-    bench_exp_pct: i32,
     /// Not the game's: `Key::InvertCameraY`'s switch
     /// ([`Mode::set_invert_camera_y`]), handed to the area every frame.
     invert_camera_y: bool,
@@ -154,7 +147,7 @@ pub struct Session {
     /// ([`piney_demo::pause`]), `ccGame.fade` between pauses, and the
     /// frame the screen last showed in a playing mode, which it holds.
     pause: Option<piney_demo::pause::Pause>,
-    game_fade: piney_demo::fade::ScFade,
+    game_fade: piney_desktop::draw::fade::ScFade,
     last_shown: Option<Frame>,
     /// `fontSys` and the volume's two pause texts, made at the first pause.
     pause_font: Option<(piney_desktop::draw::sprite::Sprite, [Vec<u8>; 2])>,
@@ -228,9 +221,8 @@ pub(crate) fn log_in(iso: &std::path::Path, carry: &mut Carry, frames: u32) {
         let (code, field_rand) = piney_data::area::world_man_init(tables, count, server, flag71);
         state.main.field_rand = field_rand;
         let code = code.ok_or("WORLD_MAN::Init: a word its tables lack")?;
-        let crisis = state.save.u8(offset::CRISIS) != 0;
-        let dungeon_flag = piney_world::area::dungeon_flag(tables, &state.save);
-        let world_man = carry.world_man.init(&code, tables, crisis, dungeon_flag);
+        let flags = piney_data::area::AreaFlags::of(tables, &state.save);
+        let world_man = carry.world_man.init(&code, tables, flags);
         carry.world_man = world_man;
         Ok(())
     });
@@ -323,10 +315,8 @@ impl Session {
             god: false,
             codex: None,
             hud: crate::mode::Hud::default(),
+            wide: false,
             rules: piney_rules::Config::default(),
-            hold_to_attack: true,
-            portal_clear_bonus_pct: 20,
-            bench_exp_pct: 60,
             invert_camera_y: false,
             invert_eye_view_y: false,
             looks: piney_render::Looks::default(),
@@ -416,6 +406,26 @@ impl Session {
         listeners.tell(at, raised, || piney_events::View::new(*volume, save()));
     }
 
+    /// Not the game's: whether a rule listens to what is raised in The
+    /// World (docs/port/rules.md, the hooks the events make).
+    fn rules_hear(&self) -> bool {
+        let Stage::Area(a) = &self.stage else { return false };
+        let rules = &a.world().state().rules;
+        piney_rules::happened::HOOKS.into_iter().any(|k| rules.listening(k))
+    }
+
+    /// What was `raised` in a frame of The World told to the rules, in the
+    /// order it was.
+    fn tell_rules(&mut self, raised: &[piney_events::Event]) {
+        let volume = self.env.volume;
+        let Stage::Area(a) = &mut self.stage else { return };
+        let at = a.world().rules_place();
+        let state = a.world_mut().state_mut();
+        for hook in raised.iter().filter_map(|e| piney_rules::happened::hook(e, at)) {
+            state.rules.tell(volume, &hook, &mut state.save);
+        }
+    }
+
     /// The save of the stage that holds one: the desktop's, the board's,
     /// The World's (not the title's, which Load replaces).
     fn save_mut(&mut self) -> Option<&mut SaveData> {
@@ -497,18 +507,12 @@ impl Session {
     /// One frame of `ccThMother` and the mode, as [`Mode::step`] runs it
     /// with its events collected.
     fn frame(&mut self, pad: &Pad) -> Frame {
-        self.configure_states();
         self.ask_looks();
         self.sys_frames = self.sys_frames.wrapping_add(1);
         match &mut self.stage {
             Stage::Area(a) => {
-                let ui = a.ui_mut();
-                ui.hud_scale = self.hud.scale;
-                ui.minimap_scale = self.hud.minimap;
+                a.set_hud(self.hud);
                 a.set_sys_frames(self.sys_frames);
-                a.set_hold_to_attack(self.hold_to_attack);
-                a.set_portal_clear_bonus_pct(self.portal_clear_bonus_pct);
-                a.set_bench_exp_pct(self.bench_exp_pct);
                 a.set_invert_camera_y(self.invert_camera_y);
                 a.set_invert_eye_view_y(self.invert_eye_view_y);
             }
@@ -697,6 +701,9 @@ impl Session {
         // unseen: a door's ChangeBlock has already put Kite in the next
         // block, the church's nave).
         let mut frame = frame;
+        if self.leaving.is_none() {
+            self.wide = matches!(&self.stage, Stage::Area(a) if a.own_frame());
+        }
         if let Some(k) = self.leaving {
             let held = self.shown.get_or_insert_with(|| frame.clone());
             frame = held.clone();
@@ -749,18 +756,6 @@ impl Mode for Session {
         self.rules.clone_from(config);
     }
 
-    fn set_hold_to_attack(&mut self, on: bool) {
-        self.hold_to_attack = on;
-    }
-
-    fn set_portal_clear_bonus_pct(&mut self, pct: i32) {
-        self.portal_clear_bonus_pct = pct;
-    }
-
-    fn set_bench_exp_pct(&mut self, pct: i32) {
-        self.bench_exp_pct = pct;
-    }
-
     fn set_invert_camera_y(&mut self, on: bool) {
         self.invert_camera_y = on;
     }
@@ -770,20 +765,25 @@ impl Mode for Session {
     }
 
     fn looks(&self) -> piney_render::Looks {
-        self.looks
+        self.looks.clone()
     }
 
     fn session(&mut self) -> Option<&mut Session> {
         Some(self)
     }
 
-    /// A frame, and what the game raised in it told to whoever listens
-    /// (nothing collected when no one does).
+    /// A frame, and what the game raised in it told to whoever listens and
+    /// to the rules (nothing collected when no one does).
     fn step(&mut self, pad: &Pad) -> Frame {
-        let listening = self.listeners.listen();
-        let frame = self.frame(pad);
+        self.configure_states();
+        let listening = self.listeners.listen(self.rules_hear());
+        let mut frame = self.frame(pad);
+        if self.wide {
+            frame.widen(self.hud.margin);
+        }
         let raised = listening.finish();
         self.tell(&raised);
+        self.tell_rules(&raised);
         frame
     }
 

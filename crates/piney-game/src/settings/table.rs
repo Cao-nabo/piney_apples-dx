@@ -48,12 +48,17 @@ impl Section {
 pub enum Key {
     Fullscreen,
     Renderer,
+    Rounder,
     RenderScale,
-    Widescreen,
     SplitHudSizing,
+    PictureShape,
     HudScale,
     PartyPanelScale,
     MinimapScale,
+    DrawDistance,
+    SmoothFar,
+    ModTextures,
+    EnlargeTextures,
     Vsync,
     FpsCap,
     Deflicker,
@@ -65,6 +70,8 @@ pub enum Key {
     SeVolume,
     BgmVolume,
     SoundOutput,
+    Sound,
+    ModSounds,
     Voice,
     Vibration,
     ControllerType,
@@ -78,7 +85,6 @@ pub enum Key {
     MouseCamera,
     MouseSensitivity,
     MouseInvertY,
-    HoldToAttack,
     FastForwardMode,
     FastForwardSpeed,
     FastForwardKey,
@@ -98,11 +104,10 @@ pub enum Key {
     RewindKey,
     RewindButton,
     MovieText,
+    ModText,
     DataDrainMovie,
     TownMap,
     DiscSpeed,
-    PortalClearBonus,
-    BenchedExpShare,
     KeyUp,
     KeyDown,
     KeyLeft,
@@ -393,6 +398,12 @@ impl Setting {
         Setting { flags, ..self }
     }
 
+    /// The words its flag takes for its values, if it takes words.
+    pub fn words(&self) -> &'static [(&'static str, Value)] {
+        let words = |f: &Flag| if let Flag::Words(_, w) = *f { Some(w) } else { None };
+        self.flags.iter().find_map(words).unwrap_or_default()
+    }
+
     const fn saved(self, at: usize, width: Width) -> Setting {
         Setting { save: Some(SaveField { at, width }), ..self }
     }
@@ -447,7 +458,7 @@ const fn pad_button(
 }
 
 /// Every setting, grouped by section.
-pub const TABLE: [Setting; 83] = [
+pub const TABLE: [Setting; 88] = [
     Setting::new(
         Key::Fullscreen,
         "fullscreen",
@@ -460,7 +471,6 @@ pub const TABLE: [Setting; 83] = [
     .deck(ON)
     .flags(&[Flag::Set("--fullscreen", ON), Flag::Set("--windowed", OFF)])
     .live(),
-    // Not on the page until the modern one has proved itself.
     Setting::new(
         Key::Renderer,
         "renderer",
@@ -468,10 +478,21 @@ pub const TABLE: [Setting; 83] = [
         Choice { picks: &[pick(0, "Classic"), pick(1, "Modern")], other: Other::AsFirst },
         I(0),
         "Renderer",
-        "What draws the picture: Classic, or Modern, which leaves more of the work to the graphics card.",
+        "What draws the picture: Classic, or Modern, the same picture with more of the work left to the graphics card.",
     )
-    .flags(&[Flag::Words("--renderer", &[("classic", I(0)), ("modern", I(1))])])
-    .hidden(),
+    .flags(&[Flag::Words("--renderer", &[("classic", I(0)), ("modern", I(1))])]),
+    // Not the game's: its triangles are flat.
+    Setting::new(
+        Key::Rounder,
+        "rounder_characters",
+        Section::Display,
+        Switch,
+        OFF,
+        "Rounder characters",
+        "Draw people and monsters with curved surfaces in place of flat ones, so an arm or a face shows fewer corners. Only the Modern renderer does.",
+    )
+    .flags(&[Flag::Set("--rounder-characters", ON)])
+    .live(),
     Setting::new(
         Key::RenderScale,
         "render_scale",
@@ -479,24 +500,10 @@ pub const TABLE: [Setting; 83] = [
         Int { min: 1, max: 8, step: 1, show: Show::Times },
         I(1),
         "Render scale",
-        "Draw at this many times the PS2's resolution: smoother edges, more work for the graphics card.",
+        "Draw at this many times the PS2's resolution. What is more than the window can show smooths the edges.",
     )
     .flags(&[Flag::Takes("--render-scale", "N")])
     .live(),
-    // Not the game's: stretches the whole picture (the game's own 512 x
-    // 448, the HUD included) to fill the window instead of the 4:3
-    // letterbox/pillarbox (piney_render::Presenter::present). Nothing
-    // upstream changes — the game always renders 512 x 448, same as it
-    // always has.
-    Setting::new(
-        Key::Widescreen,
-        "widescreen",
-        Section::Display,
-        Switch,
-        OFF,
-        "Widescreen",
-        "Stretches the picture to fill the window's own shape instead of a boxed 4:3.",
-    ),
     // Not the game's: on, Party panels and Minimap size each size their
     // own part; off, Whole HUD alone sizes both together
     // ([`crate::settings::Settings::hud`]).
@@ -509,6 +516,17 @@ pub const TABLE: [Setting; 83] = [
         "Split HUD sizing",
         "Size the minimap and the party panels on their own, instead of one Whole HUD slider for both.",
     )
+    .live(),
+    Setting::new(
+        Key::PictureShape,
+        "picture_shape",
+        Section::Display,
+        Choice { picks: &[pick(0, "4:3"), pick(1, "Stretched"), pick(2, "Wide")], other: Other::AsFirst },
+        I(0),
+        "Picture shape",
+        "The PS2's 4:3, pulled to fill the window, or Wide: more of The World at both sides, the HUD in its corners.",
+    )
+    .flags(&[Flag::Words("--picture-shape", &[("4:3", I(0)), ("stretched", I(1)), ("wide", I(2))])])
     .live(),
     Setting::new(
         Key::HudScale,
@@ -544,6 +562,55 @@ pub const TABLE: [Setting; 83] = [
         "The map in the top right corner, on its own. On while Split HUD sizing is on.",
     )
     .flags(&[Flag::Takes("--minimap-scale", "N")])
+    .live(),
+
+    // Not the game's: the visibility distances' multiplier.
+    Setting::new(
+        Key::DrawDistance,
+        "draw_distance",
+        Section::Display,
+        Float { min: 1.0, max: 3.0, step: 0.05, show: Show::Percent },
+        Value::Float(1.0),
+        "Draw distance",
+        "How far off the people, enemies, objects and land stay drawn, times the game's own; the fog and the distance softening move out with it. The further, the more work for the computer.",
+    )
+    .flags(&[Flag::Takes("--draw-distance", "N")])
+    .live(),
+    // Not the game's: its TEX1 leaves the textures' smaller levels unread.
+    Setting::new(
+        Key::SmoothFar,
+        "smooth_far_textures",
+        Section::Display,
+        Switch,
+        OFF,
+        "Smooth far textures",
+        "Draw what is far off or seen at a slant from smaller copies of its textures, so it shimmers less. The PS2 did not.",
+    )
+    .flags(&[Flag::Set("--smooth-far-textures", ON)])
+    .live(),
+    // Not the game's: a mod's folder may hold pictures of its own.
+    Setting::new(
+        Key::ModTextures,
+        "mod_textures",
+        Section::Display,
+        Switch,
+        ON,
+        "Textures of mods",
+        "Draw the pictures the mods in the mods folder bring in place of the game's own textures.",
+    )
+    .flags(&[Flag::Set("--no-mod-textures", OFF)])
+    .live(),
+    // Not the game's.
+    Setting::new(
+        Key::EnlargeTextures,
+        "enlarge_textures",
+        Section::Display,
+        Choice { picks: &[pick(0, "Off"), pick(1, "2x"), pick(2, "4x")], other: Other::AsFirst },
+        I(0),
+        "Sharper textures",
+        "Draw the game's textures at two or four times their size, their edges kept clean. A new place takes a few seconds to come to it.",
+    )
+    .flags(&[Flag::Words("--enlarge-textures", &[("off", I(0)), ("2x", I(1)), ("4x", I(2))])])
     .live(),
     Setting::new(
         Key::Vsync,
@@ -611,8 +678,12 @@ pub const TABLE: [Setting; 83] = [
         "Moves the picture up or down, as the game's Adjust Screen does.",
     )
     .saved(offset::SCREEN_Y, Width::Short),
-    Setting::new(Key::WindowWidth, "window_width", Section::Display, WINDOW, I(960), "Window width", "").hidden(),
-    Setting::new(Key::WindowHeight, "window_height", Section::Display, WINDOW, I(720), "Window height", "").hidden(),
+    Setting::new(Key::WindowWidth, "window_width", Section::Display, WINDOW, I(960), "Window width", "")
+        .flags(&[Flag::Takes("--window-width", "N")])
+        .hidden(),
+    Setting::new(Key::WindowHeight, "window_height", Section::Display, WINDOW, I(720), "Window height", "")
+        .flags(&[Flag::Takes("--window-height", "N")])
+        .hidden(),
     Setting::new(
         Key::MainVolume,
         "main_volume",
@@ -645,6 +716,30 @@ pub const TABLE: [Setting; 83] = [
         "Stereo, or mono for a single speaker.",
     )
     .saved(offset::OUTPUT, Width::Short),
+    // Not the game's: the PS2 has one way to play its sound.
+    Setting::new(
+        Key::Sound,
+        "sound",
+        Section::Sound,
+        Choice { picks: &[pick(0, "Classic"), pick(1, "Modern")], other: Other::AsFirst },
+        I(0),
+        "Sound quality",
+        "Classic plays as the PS2's sound chip does. Modern keeps the treble the chip takes off, and turns loud music down where the chip cuts it off.",
+    )
+    .flags(&[Flag::Words("--sound", &[("classic", I(0)), ("modern", I(1))])])
+    .live(),
+    // Not the game's: a mod's folder may hold recordings.
+    Setting::new(
+        Key::ModSounds,
+        "mod_sounds",
+        Section::Sound,
+        Switch,
+        ON,
+        "Sounds of mods",
+        "Play the recordings the mods in the mods folder bring in place of the game's own music and voices.",
+    )
+    .flags(&[Flag::Set("--no-mod-sounds", OFF)])
+    .live(),
     Setting::new(
         Key::Voice,
         "voice",
@@ -768,18 +863,6 @@ pub const TABLE: [Setting; 83] = [
         OFF,
         "Invert mouse up and down",
         "Moving the mouse forward tilts the camera the other way.",
-    ),
-    // Not the game's: holding the attack button keeps attacking instead of
-    // needing it mashed (a swing already in progress still has to finish
-    // first either way).
-    Setting::new(
-        Key::HoldToAttack,
-        "hold_to_attack",
-        Section::Controls,
-        Switch,
-        ON,
-        "Hold to attack",
-        "Holding the attack button keeps attacking, instead of needing it pressed again for every swing.",
     ),
     // Not the game's: the port runs more of its frames for each one shown
     // (`crate::extra::fast`).
@@ -968,6 +1051,18 @@ pub const TABLE: [Setting; 83] = [
         "The text window over the story's movies.",
     )
     .saved(offset::STR_WIN_MODE, Width::Byte),
+    // Not the game's: a mod's folder may hold a translation. The tables and
+    // the scripts are read once a run.
+    Setting::new(
+        Key::ModText,
+        "mod_text",
+        Section::Gameplay,
+        Switch,
+        ON,
+        "Texts of mods",
+        "Show the translations the mods in the mods folder bring in place of the game's own words. A change is seen when the game is started again.",
+    )
+    .flags(&[Flag::Set("--no-mod-text", OFF)]),
     Setting::new(
         Key::DataDrainMovie,
         "data_drain_movie",
@@ -1013,35 +1108,6 @@ pub const TABLE: [Setting; 83] = [
         "Instant, or the loading screens stay up as long as a PS2 disc at that speed took.",
     )
     .flags(&[Flag::Optional("--dvd", "SPEED", DVD), Flag::Optional("--cdrom", "SPEED", DVD)]),
-    // Not the game's: clearing every portal in a dungeon before leaving
-    // turns this percent of the visit's own kills into a one-time bonus
-    // (piney_battle::rules::exp::RunExp). 0 is exactly the game's own,
-    // unaltered pacing, for a player who wants that.
-    Setting::new(
-        Key::PortalClearBonus,
-        "portal_clear_bonus_pct",
-        Section::Gameplay,
-        Float { min: 0.0, max: 2.0, step: 0.05, show: Show::Percent },
-        Value::Float(0.2),
-        "Portal-clear XP bonus",
-        "Open every portal in a dungeon before leaving it, and get this percent of the XP you earned there \
-         again, all at once. 0 turns it off.",
-    ),
-    // Not the game's: the game's own fixed 60% share a member out of the
-    // party gets of a kill's (or the portal-clear bonus's) XP
-    // (piney_battle::rules::exp::exp_for_kill), raised up to full parity
-    // with the party for a player who doesn't want benching a member to
-    // slow them down at all.
-    Setting::new(
-        Key::BenchedExpShare,
-        "benched_exp_share_pct",
-        Section::Gameplay,
-        Float { min: 0.6, max: 1.0, step: 0.05, show: Show::Percent },
-        Value::Float(0.6),
-        "Benched member's XP share",
-        "How much of a kill's experience a party member sitting out still earns. 60% is the game's own \
-         pace; 100% keeps everyone levelled evenly.",
-    ),
     key(Key::KeyUp, "key_up", "D-pad up", "Also moves the cursor in menus."),
     key(Key::KeyDown, "key_down", "D-pad down", "Also moves the cursor in menus."),
     key(Key::KeyLeft, "key_left", "D-pad left", "Also moves the cursor in menus."),

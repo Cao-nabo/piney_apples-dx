@@ -43,10 +43,7 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 // stroke crisp in one place and smeared over two pixels in another, so text
 // such as the desktop's icon labels looks uneven. At a whole-number scale
 // this samples texel centres exactly; at scale 1 it is plain bilinear.
-fn sharp(uv: vec2<f32>) -> vec2<f32> {
-    let size = vec2<f32>(textureDimensions(src));
-    let texel = uv * size;
-    let step = max(abs(vec2<f32>(dpdx(texel.x), dpdy(texel.y))), vec2<f32>(1e-6));
+fn sharp(texel: vec2<f32>, step: vec2<f32>, size: vec2<f32>) -> vec2<f32> {
     let scale = max(vec2<f32>(1.0) / step, vec2<f32>(1.0));
     let r = vec2<f32>(0.5) - vec2<f32>(0.5) / scale;
     let d = fract(texel) - vec2<f32>(0.5);
@@ -54,17 +51,51 @@ fn sharp(uv: vec2<f32>) -> vec2<f32> {
     return (floor(texel) + f) / size;
 }
 
+// The mean of the `step` texels a window pixel covers, each by how much of
+// it is covered: a picture drawn larger than its window (a high render
+// scale) is anti-aliased by all it was drawn with, where four texels a
+// pixel would leave its edges stepped. Up to one texel a pixel this is
+// what `sharp` reads.
+fn mean(texel: vec2<f32>, step: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
+    let lo = clamp(texel - step * 0.5, vec2<f32>(0.0), size);
+    let hi = clamp(texel + step * 0.5, vec2<f32>(0.0), size);
+    var sum = vec4<f32>(0.0);
+    for (var y = floor(lo.y); y < hi.y; y += 1.0) {
+        let high = min(hi.y, y + 1.0) - max(lo.y, y);
+        for (var x = floor(lo.x); x < hi.x; x += 1.0) {
+            let wide = min(hi.x, x + 1.0) - max(lo.x, x);
+            let c = textureLoad(src, vec2<i32>(vec2<f32>(x, y)), 0).rgb;
+            sum += vec4<f32>(c, 1.0) * wide * high;
+        }
+    }
+    return sum.rgb / max(sum.a, 1e-6);
+}
+
+fn shown(uv: vec2<f32>) -> vec3<f32> {
+    let size = vec2<f32>(textureDimensions(src));
+    let texel = uv * size;
+    let step = max(abs(vec2<f32>(dpdx(texel.x), dpdy(texel.y))), vec2<f32>(1e-6));
+    // A hair over 1 is a derivative's rounding.
+    if (all(step < vec2<f32>(1.001))) {
+        return textureSampleLevel(src, samp, sharp(texel, step, size), 0.0).rgb;
+    }
+    return mean(texel, step, size);
+}
+
 // The frame buffer's pixel at `uv` once the display offset moved it; black
 // where the moved picture leaves the screen.
 fn picture(uv0: vec2<f32>) -> vec3<f32> {
     let uv = uv0 - crtc.xy;
-    let c = textureSample(src, samp, sharp(uv)).rgb;
+    let c = shown(uv);
     let inside = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
     return select(vec3<f32>(0.0), c, inside);
 }
 
 // The merge circuit: read circuit 2's line over circuit 1's, the line above.
 fn merged(uv: vec2<f32>) -> vec3<f32> {
+    if (crtc.z == 0.0) {
+        return picture(uv);
+    }
     let above = picture(uv - vec2<f32>(0.0, crtc.w));
     return mix(picture(uv), above, crtc.z);
 }
@@ -93,9 +124,10 @@ fn fs_overlay_plain(p: P) -> @location(0) vec4<f32> {
 "#;
 
 /// Puts the frame buffer on a window: stretched to 4:3 as a television
-/// shows 512 x 448, letterboxed in the window, scaled sharp bilinear (each
-/// pixel a solid block, only the seams blended), and made linear for an
-/// sRGB surface.
+/// shows 512 x 448 (or as [`Shape`] says), letterboxed in the window, scaled
+/// sharp bilinear (each pixel a solid block, only the seams blended) or,
+/// larger than the window, averaged down, and made linear for an sRGB
+/// surface.
 pub struct Presenter {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -119,6 +151,33 @@ pub struct Overlay {
 
 /// The display's shape.
 pub const DISPLAY_ASPECT: f32 = 4.0 / 3.0;
+
+/// How the picture fills the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shape {
+    /// 512 columns at 4:3, more of them ([`crate::Frame::widen`]) as much
+    /// wider; black where the window is of another shape.
+    #[default]
+    Kept,
+    /// Not the PS2's: pulled to the window's own shape.
+    Stretched,
+}
+
+impl Shape {
+    /// The part of a window of `w` by `h` a picture [`crate::Picture::wider`]
+    /// takes. A wide one is a whole number of columns, so what is left of
+    /// less than two is the picture's.
+    fn fit(self, wider: f32, [w, h]: [f32; 2]) -> [f32; 2] {
+        let aspect = DISPLAY_ASPECT * wider;
+        let near = wider > 1.0 && (w / h - aspect).abs() < 2.0 * DISPLAY_ASPECT / 512.0;
+        match self {
+            Shape::Stretched => [w, h],
+            Shape::Kept if near => [w, h],
+            Shape::Kept if w / h > aspect => [h * aspect, h],
+            Shape::Kept => [w, w / aspect],
+        }
+    }
+}
 
 impl Presenter {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
@@ -195,12 +254,10 @@ impl Presenter {
     }
 
     /// Draw `renderer`'s picture into `view`, `width` x `height` pixels, as
-    /// `crtc` shows it, and `overlay` over it. `crtc.widescreen` (`Key::
-    /// Widescreen`, not the game's) stretches the whole picture — the GS's
-    /// own 512 x 448, the HUD and menus included, as one flat image — to
-    /// fill `width` x `height` exactly instead of the game's own 4:3
-    /// letterbox/pillarbox. Nothing upstream of this one draw call changes:
-    /// the game always renders 512 x 448, same as it always has.
+    /// `crtc` shows it, and `overlay` over it. `crtc.shape` (`Key::
+    /// PictureShape`, not the game's) fits the game's own 512 x 448 picture
+    /// into `width` x `height` as a 4:3 letterbox/pillarbox, stretched flat
+    /// to fill it, or wide (see [`Shape::fit`]).
     pub fn present(
         &self,
         renderer: &dyn Renderer,
@@ -222,17 +279,11 @@ impl Presenter {
             ],
         });
         let merge = if crtc.deflicker && !picture.field_mode { MERGE_ALP } else { 0.0 };
-        let frac = [crtc.offset[0] / 512.0, crtc.offset[1] / 448.0, merge, 1.0 / 448.0];
+        let frac = [crtc.offset[0] / (512.0 * picture.wider), crtc.offset[1] / 448.0, merge, 1.0 / 448.0];
         let bytes: Vec<u8> = frac.iter().flat_map(|v: &f32| v.to_le_bytes()).collect();
         gpu.queue.write_buffer(&self.shift, 0, &bytes);
         let (w, h) = (width.max(1) as f32, height.max(1) as f32);
-        let (vw, vh) = if crtc.widescreen {
-            (w, h)
-        } else if w / h > DISPLAY_ASPECT {
-            (h * DISPLAY_ASPECT, h)
-        } else {
-            (w, w / DISPLAY_ASPECT)
-        };
+        let [vw, vh] = crtc.shape.fit(picture.wider, [w, h]);
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -303,10 +354,7 @@ pub struct Pcrtc {
     /// game's deflicker for an interlaced TV; off, the picture is sharp as
     /// PCSX2's anti-blur shows it.
     pub deflicker: bool,
-    /// Not the game's (port addition): `Key::Widescreen` stretches the
-    /// whole picture to fill the window instead of the game's own 4:3
-    /// letterbox/pillarbox — see [`Presenter::present`].
-    pub widescreen: bool,
+    pub shape: Shape,
 }
 
 /// PMODE.ALP in frame mode (`SetScreenModeMain`, 0x0010b51c): read circuit
@@ -346,4 +394,21 @@ fn present_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
         ],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Shape::{Kept, Stretched};
+
+    #[test]
+    fn the_picture_in_its_window() {
+        assert_eq!(Kept.fit(1.0, [1920.0, 1080.0]), [1440.0, 1080.0]);
+        assert_eq!(Kept.fit(1.0, [600.0, 900.0]), [600.0, 450.0]);
+        assert_eq!(Stretched.fit(1.0, [1920.0, 1080.0]), [1920.0, 1080.0]);
+        // 85 columns more at each side is 16:9 but for a third of one.
+        assert_eq!(Kept.fit(682.0 / 512.0, [1920.0, 1080.0]), [1920.0, 1080.0]);
+        // The widest picture in a window wider still.
+        let [w, h] = Kept.fit(928.0 / 512.0, [5120.0, 1440.0]);
+        assert_eq!((w.round(), h), (3480.0, 1440.0));
+    }
 }

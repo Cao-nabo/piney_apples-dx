@@ -2,17 +2,23 @@
 //! ([`console`]), the pad log ([`padlog`]), save states ([`states`]),
 //! rewind ([`rewind`]), fast-forward ([`fast`]) and the redraw's catch-up
 //! ([`catch_up`]), the disc's timing ([`dvd`]), fullscreen ([`fullscreen`]),
-//! the quit prompt ([`quit`]), the port's messages ([`logging`]) and
-//! animated shots ([`webp`]).
+//! the quit prompt ([`quit`]), the port's messages ([`logging`]), animated
+//! shots ([`webp`]) the textures as pictures ([`export`]) and
+//! the sounds as recordings ([`sounds`]).
 
 pub mod catch_up;
 pub mod console;
+pub mod convert;
 pub mod dvd;
+pub mod export;
 pub mod fast;
 pub mod fullscreen;
 pub mod logging;
 pub mod padlog;
+pub mod po;
 pub mod quit;
 pub mod rewind;
+pub mod sounds;
 pub mod states;
+pub mod texts;
 pub mod webp;

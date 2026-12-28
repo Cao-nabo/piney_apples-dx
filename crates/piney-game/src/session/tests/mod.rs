@@ -122,6 +122,11 @@ pub(super) fn confirm(v: Volume) -> Buttons {
     v.region().pick(Buttons::CROSS, Buttons::CIRCLE)
 }
 
+/// The button that goes back there: the other one.
+pub(super) fn cancel(v: Volume) -> Buttons {
+    v.region().pick(Buttons::CIRCLE, Buttons::CROSS)
+}
+
 /// NEWGAME from the menu (Up from DATALOAD, then OK), to the desktop's
 /// setup.
 fn new_game(s: &mut Session, pad: &mut Pad) {
@@ -282,7 +287,7 @@ fn the_unplugged_pause() {
     pad.read(&Raw::default());
     let f = s.step(&pad);
     assert!(s.pause.is_none() && !held(&f, 0), "the desktop again");
-    assert!(s.game_fade.elm.iter().all(|e| e.status == 0), "the pause's fade deleted");
+    assert!(s.game_fade.elems.iter().all(|e| e.status == 0), "the pause's fade deleted");
     s.pause_flag = true;
     pad.unplugged = true;
     run(&mut s, &mut pad, 0..5, &[]);
@@ -1237,9 +1242,9 @@ pub(super) fn story_player_with(s: &Session, f: u64, talked: &[piney_world::worl
         (83, 1) => return raw(Buttons::SQUARE),
         (83, 20) => return raw(go_to(1)),
         // Event 4's treasure boxes (84, 85: the action button opens
-        // the box) and the item they give (29); a box, a trapped box
-        // and an idol opened (32, 33, 38 and its items' 67).
-        (84 | 85 | 29 | 32 | 33 | 38 | 67, _) => return raw(Buttons::CROSS),
+        // the box) and the item they give (29); a box, a trapped box,
+        // a symbol and an idol opened (32, 33, 36, 38 and its items' 67).
+        (84 | 85 | 29 | 32 | 33 | 36 | 38 | 67, _) => return raw(Buttons::CROSS),
         (-1, _) => {}
         _ => return raw(Buttons::NONE),
     }
@@ -2681,7 +2686,7 @@ fn a_skill_in_a_fight_names_itself() {
     assert_eq!(type_bit, t.skill(sid).unwrap().ty & 1 != 0, "the skill's type bit");
     // The sound task plays it: ccWordsPlay's queue, then skillVoicePlay
     // sends Kite's line for the skill.
-    let mut d = piney_sound::driver::Driver::new();
+    let mut d = piney_sound::driver::Driver::new(piney_data::volume::Volume::Inf);
     assert_eq!(d.words_play(event_running, char_type, char_id, sid, type_bit), 0);
     let mut out = Vec::new();
     d.skill_voice_play(&mut out);
@@ -2699,6 +2704,33 @@ fn a_skill_in_a_fight_names_itself() {
 /// and the drop is handed out through 67 and 29.
 fn drain_in_a_fight(demo: bool, each: impl FnMut(&mut Session, u64, &Frame)) -> Option<Session> {
     drain_with(demo, |_| Some(4), each)
+}
+
+/// Kite walked to the goblins' ground of [`story_to_field`]'s field, as
+/// [`drain_in_a_fight`] walks, till the fight: how many foes are in it.
+fn to_the_goblins(s: &mut Session, pad: &mut Pad) -> usize {
+    let still = Raw { analog: true, lx: 128, ly: 128, rx: 128, ry: 128, ..Raw::default() };
+    for _ in 0..2000 {
+        let raw = {
+            let Stage::Area(a) = &s.stage else { panic!("left the area") };
+            let w = a.world();
+            let c = w.combat();
+            let foes = c.enemies().into_iter().filter(|&e| !c.dead(e)).count();
+            if c.battle.in_battle != 0 && foes > 0 {
+                return foes;
+            }
+            let p = c.scene.chars[c.kite.unwrap()].pos.map(f32::from_bits);
+            let (dx, dy) = (28600.0 - p[0], 24600.0 - p[1]);
+            if dx * dx + dy * dy < 1500.0 * 1500.0 {
+                still
+            } else {
+                stick_toward(f32::from_bits(w.camera().list.rot()[2]), dx.atan2(-dy))
+            }
+        };
+        pad.read(&raw);
+        s.step(pad);
+    }
+    panic!("no fight")
 }
 
 /// [`drain_in_a_fight`] with PERSONAL's row as `plan` answers it when
@@ -3022,31 +3054,9 @@ fn the_console_cheats() {
     let Some((mut s, mut f)) = story_to_field(0) else { return };
     let mut log = Vec::new();
     story_until(&mut s, &mut f, "menu_ban false", 60, &mut log);
-    // To the goblins' ground, as drain_in_a_fight walks, till the fight.
     let mut pad = Pad::default();
     let still = Raw { analog: true, lx: 128, ly: 128, rx: 128, ry: 128, ..Raw::default() };
-    let mut foes = 0;
-    for _ in 0..2000 {
-        let raw = {
-            let Stage::Area(a) = &s.stage else { panic!("left the area") };
-            let w = a.world();
-            let c = w.combat();
-            foes = c.enemies().into_iter().filter(|&e| !c.dead(e)).count();
-            if c.battle.in_battle != 0 && foes > 0 {
-                break;
-            }
-            let p = c.scene.chars[c.kite.unwrap()].pos.map(f32::from_bits);
-            let (dx, dy) = (28600.0 - p[0], 24600.0 - p[1]);
-            if dx * dx + dy * dy < 1500.0 * 1500.0 {
-                still
-            } else {
-                stick_toward(f32::from_bits(w.camera().list.rot()[2]), dx.atan2(-dy))
-            }
-        };
-        pad.read(&raw);
-        s.step(&pad);
-    }
-    assert!(foes > 0, "no fight");
+    let foes = to_the_goblins(&mut s, &mut pad);
     assert_eq!(s.console("protect"), format!("{foes} protects broken for 60 s"));
     // The break as a hit raises it: the protect marks over the foes
     // (`SetProtect`) on the next frame.
@@ -6450,6 +6460,37 @@ mod ride;
 /// Items used in a field: a Fairy's Orb's portals, a Speed Charm on Kite.
 mod fairy_orb;
 
+/// What the maps leave out, and the rule that shows the portals.
+mod map_drawn;
+
+/// Coming to a place of The World, and the rule that uses an orb there.
+mod arrived;
+
+/// What the game raises for the journal, told to a rule.
+mod happened;
+
+/// What moves Kite's infection, and the rule that limits it.
+mod infection;
+
+/// What a foe felled gives, and the rule that makes it more or less.
+mod experience;
+
+/// The action button, and the rule that makes one press many.
+mod keep_attacking;
+
+/// A wall in Kite's way, and the rule that lets him through.
+mod through_walls;
+
+/// What Kite wears, by the rule and by the story.
+mod kites_outfit;
+
+/// What is left in an area as the party leaves it, and the rule that marks
+/// the ones with nothing.
+mod cleared_areas;
+
+/// The game the same at a longer draw distance.
+mod far;
+
 /// Mutation's area 43's story map (`EVENTAREA03`).
 mod area43;
 /// The enemies' weapon trails: a goblin's swing.
@@ -6482,6 +6523,9 @@ mod hopeless_nothingness;
 
 /// Issue #58: a member's thanks for a gift on every volume.
 mod gift_thanks;
+
+/// Quarantine's Tsukasa, Subaru and Sora in the party.
+mod last_members;
 
 /// Issue #60: Mutation's Shop Keeper at marker 6 in Dun Loireag.
 mod shop_keeper;
@@ -6548,8 +6592,12 @@ mod mirror_world;
 /// Players' pad logs replayed (issues #78-#80), a diagnostic.
 mod player_logs;
 
+mod mod_textures;
+mod rounder;
+mod smooth;
 /// The modern renderer against the classic one, on the same frames.
 mod two_renderers;
+mod wide;
 
 /// A pad log replayed with the game's events listened to and without:
 /// the same run.
@@ -6786,6 +6834,13 @@ fn outbreak_story_starts_open_their_event() {
 #[test]
 fn quarantine_story_starts_open_their_event() {
     starts_open_their_event("quarantine");
+}
+
+#[test]
+fn japans_story_starts_open_their_event() {
+    for disc in ["infection-jp", "mutation-jp", "outbreak-jp", "quarantine-jp"] {
+        starts_open_their_event(disc);
+    }
 }
 
 /// Each start point of the disc's story opens its event where it

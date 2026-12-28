@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use crate::mail::MailText;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum Action {
     /// [`crate::hook::DungeonEntered`] with `fresh`: the placed object of
     /// this handle deleted again (its draws were made all the same).
@@ -26,29 +25,78 @@ pub enum Action {
     /// [`crate::Rule::migrate`] only: a mail an older port left in the
     /// port's slots made the rule's mail `key`, with its text.
     Claim { slot: u16, key: String, mail: MailText },
-    /// [`crate::hook::Operate`]: item `cat:id` from the bag used on the
-    /// target instead of the menu, as the Items menu uses it on a target
-    /// (its sound, effect and window, one taken from the bag). Left undone,
-    /// the menu opening as ever, when the bag holds none or the item is not
-    /// for that target.
+    /// Item `cat:id` from the bag used as the Items menu uses it: its sound,
+    /// effect and window, one taken from the bag. At
+    /// [`crate::hook::Operate`] on the target, instead of the menu; at
+    /// [`crate::hook::Arrived`] at once on Kite, as a book or a tool is.
+    /// Left undone when the bag holds none or Items would not use it so.
     UseItem { cat: i32, id: i32 },
     /// [`crate::hook::Draw`]: the frames drawn so, until the port asks
     /// again.
     Look(Look),
     /// [`crate::hook::ItemNamed`]: the name, its icon and its count drawn in
     /// this colour (r, g, b, 128 full as on the PS2), as dark as the grey it
-    /// takes the place of where the page greys the item. Of two rules' the
-    /// later rule's holds.
+    /// takes the place of where the page greys the item. At
+    /// [`crate::hook::AreaNamed`]: the area's words. Of two rules' the later
+    /// rule's holds.
     Colour([u8; 3]),
+    /// [`crate::hook::MapDrawn`]: the mark at this place of its `hidden`
+    /// drawn on this frame's map all the same.
+    Reveal(u32),
+    /// [`crate::hook::InfectionMoved`]: Kite's infection is this instead, 0
+    /// to 100.
+    Infection(i32),
+    /// [`crate::hook::ExperienceGained`]: they are given this much instead,
+    /// 0 or more.
+    Experience(i32),
+    /// [`crate::hook::ActionButton`]: the button counts as pushed on this
+    /// frame, or as not, whatever the player does.
+    Push(bool),
+    /// [`crate::hook::WallMet`]: he walks on as though the wall were not
+    /// there. Foes, people and boxes stop him all the same.
+    Pass,
+    /// DX addition, not upstream: [`crate::hook::AreaCleared`]: this much
+    /// experience, split across the party and those sharing it the same
+    /// way a kill's is (through [`crate::hook::ExperienceGained`] with
+    /// [`crate::hook::EarnedBy::Bonus`]). Of two rules' the amounts add.
+    Bonus(i32),
 }
 
 /// A change to how the port draws a frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Look {
     /// What is `drawn` so fades far off into `colour` (r, g, b, 255 full),
     /// not into the fog's own.
     Fog { drawn: Drawn, colour: [u8; 3] },
+    /// The picture called `name`, as a mod's own are called
+    /// (docs/port/textures.md), drawn otherwise wherever it is drawn. Of two
+    /// rules' for one picture the later rule's holds.
+    Picture { name: String, paint: Paint },
+}
+
+/// How a picture is drawn otherwise. The default is as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Paint {
+    /// As this other picture of its file, of its size.
+    pub instead: Option<String>,
+    /// Its colours' hue turned by so many degrees: red by 120 is green.
+    pub hue: i32,
+    /// Their saturation and lightness, in per cent of what they are.
+    pub saturation: u32,
+    pub light: u32,
+    /// Only where it plainly differs from this other picture of its file: a
+    /// coat, where that is the same person in another.
+    pub unlike: Option<String>,
+    /// Only colours whose hue lies from the first of these degrees up to the
+    /// second, round the wheel: 330 to 30 are the reds.
+    pub hues: Option<[i32; 2]>,
+}
+
+impl Default for Paint {
+    fn default() -> Paint {
+        Paint { instead: None, hue: 0, saturation: 100, light: 100, unlike: None, hues: None }
+    }
 }
 
 /// How a primitive goes onto the picture (the GS's ALPHA).

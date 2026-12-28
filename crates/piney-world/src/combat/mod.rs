@@ -58,7 +58,7 @@ use piney_battle::tables::Tables;
 use piney_battle::world::{AnmSlot, CharHit};
 use piney_data::iso::Iso;
 use piney_data::save::SaveData;
-use piney_data::volume::Revision;
+use piney_data::volume::{Revision, Volume};
 
 use crate::camera::{CamPad, Camera};
 use crate::chara::body::Body;
@@ -167,6 +167,45 @@ pub struct Tasks<'a> {
     /// [`crate::world::CharId::Npc`]'s handle (None where the area keeps
     /// none).
     pub own: Option<&'a dyn crate::world::cast::Cast>,
+    /// The player's rules, asked where a wall is in Kite's way and of the
+    /// experience a foe gives. None where there are none (the fights'
+    /// harnesses).
+    pub rules: Option<&'a mut piney_rules::Book>,
+}
+
+/// What the rules have the character `e` given, `by` a foe felled or (DX
+/// addition, not upstream) a portal-clear bonus.
+fn rules_experience(
+    book: &mut piney_rules::Book,
+    volume: Volume,
+    save: &mut SaveData,
+    e: &exp::Earner,
+    by: piney_rules::hook::EarnedBy,
+) -> i32 {
+    use piney_rules::hook::ExperienceGained;
+    use piney_rules::{Action, Hook, HookKind};
+    let mut given = e.gain.exp;
+    if !book.listening(HookKind::ExperienceGained) {
+        return given;
+    }
+    let hook = Hook::ExperienceGained(ExperienceGained {
+        member: e.gain.id,
+        in_party: e.gain.in_party,
+        level: e.level.into(),
+        experience: e.exp.into(),
+        gained: given,
+        full: e.full,
+        by,
+    });
+    for a in book.hook(volume, &hook, save) {
+        match a {
+            // The game keeps it in 16 bits, and looks for new levels only
+            // after all of a frame's foes.
+            Action::Experience(n) => given = n.clamp(0, i32::from(i16::MAX) - i32::from(e.exp.max(0))),
+            a => tracing::warn!("{a:?} is not taken at ExperienceGained"),
+        }
+    }
+    given
 }
 
 /// What the field's effects (`ccThEffect`, `ccThParticle`, which live
@@ -412,6 +451,13 @@ pub struct EntryDone {
     exps: Vec<i16>,
 }
 
+/// Where entry `who` is drawn. The game brings it to its copy nearest Kite
+/// as it runs, so one it has stopped is the port's to bring.
+fn drawn_at(ctrl: &EntryCtrl, scene: &Scene, stage: &Stage, who: usize) -> V4 {
+    let pos = scene.chars[who].pos;
+    if ctrl.entry_obj(who).is_some_and(|o| o.freeze_flag) { stage.nearest(pos) } else { pos }
+}
+
 /// The palette swaps of the gimmick row `who` was made from.
 fn gim_swaps(ctrl: &EntryCtrl, cast: &cast::Cast, who: usize) -> Vec<(u32, u32)> {
     let row = ctrl.entry_obj(who).map_or(-1, |e| e.gim_id);
@@ -507,19 +553,6 @@ pub struct Combat {
     /// `ccGame`'s battle state (+0x58 `inBattle`, +0x5c `inBattleCnt`,
     /// +0x60 `inBattleDist`), which `ccThGameCtrl` keeps.
     pub battle: crate::event::talk::InBattle,
-    /// `Key::PortalClearBonus`'s percent (port addition, not in the
-    /// original game), handed down every frame. 0 (the default, and what
-    /// turning the setting off gives) distributes no bonus at all. The
-    /// run's accrued XP this feeds ([`piney_battle::rules::exp::RunExp`])
-    /// lives on [`crate::carry::Carry`] instead of here, since `Combat` is
-    /// rebuilt on every room or floor change within a visit, not only on
-    /// leaving the area.
-    pub portal_clear_bonus_pct: i32,
-    /// `Key::BenchedExpShare`'s percent (port addition, not in the
-    /// original game), handed down every frame: the share of a kill's (or
-    /// the portal-clear bonus's) XP a member out of the party gets. 60,
-    /// the game's own fixed share, unless raised.
-    pub bench_exp_pct: i32,
     /// `recoveryReq`: the element heals `ccThGameCtrl` hands out.
     pub recovery: crate::event::talk::RecoveryReqs<usize>,
     /// `WORLD_MAN::Enter` asked by Kite's frame.
@@ -562,7 +595,7 @@ pub struct Combat {
     /// What `ccRestoreSpcCondition` puts back into the characters built
     /// next, by `charTbl` row: the party's `storeCondition` when the scene
     /// restores it ([`crate::chara::party::restores_condition`]), else none.
-    pub restore: Option<[crate::chara::party::StoredCondition; 18]>,
+    pub restore: Option<crate::chara::party::StoredConditions>,
     /// What the object menus ask of Kite from the menu task, played before
     /// his next frame (the menu task runs after the world's here).
     pub kite_menu: Vec<KiteMenuCall>,
@@ -795,8 +828,6 @@ impl Combat {
             member_items: Vec::new(),
             parody: false,
             battle: crate::event::talk::InBattle::default(),
-            portal_clear_bonus_pct: 0,
-            bench_exp_pct: 60,
             recovery: crate::event::talk::RecoveryReqs::default(),
             enter: false,
             started: false,
@@ -879,7 +910,7 @@ impl Combat {
 
     /// `ccRestoreSpcCondition` alone on each built character: its stored
     /// condition back, a down one not made a ghost.
-    pub fn restore_conditions(&mut self, store: &[crate::chara::party::StoredCondition; 18]) {
+    pub fn restore_conditions(&mut self, store: &crate::chara::party::StoredConditions) {
         for &(id, who) in &self.members {
             if let Some(stored) = usize::try_from(id).ok().and_then(|i| store.get(i)) {
                 stored.restore(&mut self.scene.chars[who]);
@@ -896,7 +927,7 @@ impl Combat {
         &mut self,
         x: &mut Tasks,
         restore: bool,
-        store: &[crate::chara::party::StoredCondition; 18],
+        store: &crate::chara::party::StoredConditions,
     ) {
         let bounds = Self::bounds(x.scene.area, x.hits);
         let mut ev = Vec::new();
@@ -1296,6 +1327,7 @@ impl Combat {
             party: self.party,
             parody: self.parody,
             tint: x.tint,
+            rules: None,
         };
         // The entry control's context over the stage, made again around
         // each NPC entry, whose class takes the character list itself.
@@ -1576,6 +1608,7 @@ impl Combat {
             party: self.party,
             parody: self.parody,
             tint: x.tint,
+            rules: None,
         };
         let mut cx = entry::Cx {
             t: &d.t,
@@ -1789,6 +1822,7 @@ impl Combat {
             party: self.party,
             parody: self.parody,
             tint: x.tint,
+            rules: x.rules.as_deref_mut(),
         };
         // SetPathFindingMap: the room's window of the 2D map into buf.
         if x.path_map {
@@ -1977,7 +2011,7 @@ impl Combat {
             if let Some(a) = stage.cast.get(m) {
                 let (w, h, td) = (a.ch.width, a.ch.height, a.trans_dist);
                 let disp = c.spc_char.flags & bit::DISP != 0;
-                let f = stage.char_draw(c.pos, w, h, s.set_transparency, td);
+                let f = stage.char_draw(c.pos, w, h, s.set_transparency, td).seen;
                 if let Some(a) = stage.cast.get_mut(m) {
                     a.set_fade(CharFade { drawn: f.drawn && disp, ..f });
                 }
@@ -2119,11 +2153,12 @@ impl Combat {
                     }
                 }
                 entry::Out::CircleDraw { who, transparency } => {
+                    let pos = drawn_at(&self.ctrl, &self.scene, &stage, who);
                     self.walk_lights.drawn.insert(who, self.gimmick_lights.clone());
                     if let Some(a) = stage.cast.get_mut(who) {
                         a.drawn = true;
                         a.set_alpha(transparency);
-                        a.ch.pos = self.scene.chars[who].pos;
+                        a.ch.pos = pos;
                         if let Some(obj) = self.ctrl.entry_obj(who) {
                             a.ch.dirc = obj.dirc;
                         }
@@ -2139,12 +2174,13 @@ impl Combat {
                 // ccGimBox::main's ccAnm::Draw at the object's place and
                 // heading, at its transparency, with its row's palette.
                 entry::Out::GimDraw { who, dirc, transparency, .. } if stage.cast.get(who).is_some() => {
+                    let pos = drawn_at(&self.ctrl, &self.scene, &stage, who);
                     self.walk_lights.drawn.insert(who, self.gimmick_lights.clone());
                     let swaps = gim_swaps(&self.ctrl, stage.cast, who);
                     if let Some(a) = stage.cast.get_mut(who) {
                         a.drawn = true;
                         a.set_alpha(transparency);
-                        a.ch.pos = self.scene.chars[who].pos;
+                        a.ch.pos = pos;
                         a.ch.dirc = dirc;
                         a.swaps = swaps;
                     }
@@ -2159,17 +2195,18 @@ impl Combat {
                     if stage.cast.get(who).is_some() =>
                 {
                     self.walk_lights.drawn.insert(who, self.gimmick_lights.clone());
-                    let pos = self.scene.chars[who].pos;
+                    let pos = drawn_at(&self.ctrl, &self.scene, &stage, who);
                     let set_t = self.ctrl.entry_obj(who).map_or(ONE, |e| e.set_transparency);
                     let f =
                         stage.cast.get(who).map(|a| stage.char_draw(pos, a.ch.width, a.ch.height, set_t, a.trans_dist));
                     let Some(f) = f else { continue };
-                    if let Some(e) = self.ctrl.entry_obj_mut(who) {
-                        e.transparency = f.transparency;
+                    // Where only the port draws it, the game writes none back.
+                    if let Some(e) = self.ctrl.entry_obj_mut(who).filter(|e| e.disp_sw) {
+                        e.transparency = f.game.transparency;
                     }
                     let swaps = gim_swaps(&self.ctrl, stage.cast, who);
                     if let Some(a) = stage.cast.get_mut(who) {
-                        a.set_fade(f);
+                        a.set_fade(f.seen);
                         a.ch.pos = pos;
                         a.ch.dirc = dirc;
                         match o {
@@ -2338,23 +2375,50 @@ impl Combat {
             }
         }
         for level in exps {
-            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, self.bench_exp_pct) {
+            let rules = &mut x.rules;
+            let mut given = |save: &mut SaveData, e: &exp::Earner| match rules {
+                Some(book) => {
+                    rules_experience(book, t.volume, save, e, piney_rules::hook::EarnedBy::Felled { level: level.into() })
+                }
+                None => e.gain.exp,
+            };
+            for g in exp::exp_distributor(t, &mut self.scene, &party, x.save, level, x.count, &mut given) {
                 run_exp.add(g.exp);
                 self.shows.push(Show::Exp(g));
             }
         }
-        // DX addition, not upstream: every portal in the dungeon opened
+        // DX addition, not upstream: every portal in the area opened
         // (`Out::AreaCleared`, pushed into `self.shows` by `frame_to_entry`
-        // earlier this same frame) turns `portal_clear_bonus_pct` percent
-        // of the visit's kills so far into a one-time lump sum.
+        // earlier this same frame) asks the rules for a bonus from the
+        // visit's accumulated kill XP so far (`portal_clear_bonus`).
         let area_cleared = self.shows.iter().any(|s| matches!(s, Show::Entry(piney_battle::enemy::entry::Out::AreaCleared)));
         if area_cleared {
-            let bonus = run_exp.bonus(self.portal_clear_bonus_pct);
-            *run_exp = piney_battle::rules::exp::RunExp::default();
-            let gains = exp::bonus_distributor(t, &mut self.scene, &party, x.save, bonus, self.bench_exp_pct);
-            for g in gains {
-                self.shows.push(Show::Exp(g));
+            if let Some(book) = x.rules.as_deref_mut() {
+                use piney_rules::{Action, Hook, HookKind};
+                if book.listening(HookKind::AreaCleared) {
+                    let hook = Hook::AreaCleared(piney_rules::hook::AreaCleared { total: run_exp.total() });
+                    let bonus: i32 = book
+                        .hook(t.volume, &hook, x.save)
+                        .into_iter()
+                        .filter_map(|a| match a {
+                            Action::Bonus(n) => Some(n),
+                            a => {
+                                tracing::warn!("{a:?} is not taken at AreaCleared");
+                                None
+                            }
+                        })
+                        .sum();
+                    if bonus > 0 {
+                        let mut given = |save: &mut SaveData, e: &exp::Earner| {
+                            rules_experience(book, t.volume, save, e, piney_rules::hook::EarnedBy::Bonus)
+                        };
+                        for g in exp::bonus_distributor(t, &mut self.scene, &party, x.save, bonus, &mut given) {
+                            self.shows.push(Show::Exp(g));
+                        }
+                    }
+                }
             }
+            *run_exp = piney_battle::rules::exp::RunExp::default();
         }
         // The party's weapon trails as their frames drew them.
         self.arms_shown(first_show);
@@ -2855,6 +2919,7 @@ impl Combat {
             party: self.party,
             parody: self.parody,
             tint: self.tint,
+            rules: None,
         };
         let EvPlaces { positions, town_marker, npc_pos } = places;
         let mut out = Vec::new();
@@ -2936,6 +3001,7 @@ impl Combat {
             party: self.party,
             parody: self.parody,
             tint: self.tint,
+            rules: None,
         };
         let mut ctx = party::ai::Ctx {
             t,

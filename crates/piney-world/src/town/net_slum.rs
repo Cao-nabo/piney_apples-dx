@@ -240,6 +240,7 @@ mod tests {
         assert_eq!(t.def.clear, Some(BG_COLOR));
         let g = t.systems().get::<Glows>().unwrap();
         assert!(g.glows.iter().all(|x| x.pos[3] == ONE));
+        assert_eq!(g.glows.len(), GLOWS);
         assert!(
             g.glows.iter().all(|x| x.frame < g.pat_num && (30..130).contains(&x.wait) && (1..16).contains(&x.flicker))
         );

@@ -10,6 +10,7 @@
 mod database;
 mod import;
 mod licenses_page;
+mod packs;
 mod rules_page;
 mod saves;
 mod settings_page;
@@ -39,7 +40,7 @@ use settings_page::Group;
 use crate::config::{self, Config, Plan};
 use crate::found::{self, game_mode};
 use crate::frame;
-use crate::job::{self, BuildJob, Busy, Lock, Outcome, Playing};
+use crate::job::{self, BuildJob, Busy, Converting, Lock, Outcome, Playing};
 use crate::library::{AutoRebuild, Check, Library, State, Why};
 use crate::logs::{self, Kind};
 use crate::motif::motif;
@@ -221,10 +222,13 @@ enum Target {
     /// The Saves page: the pad's presses go to its own model.
     SaveEditor,
     /// The Rules page: a rule's switch, one of its own settings (rule,
-    /// setting, by their places), and Reset to defaults.
+    /// setting, by their places), Reset to defaults, a texture pack made a
+    /// mod of, and the mods' folder.
     Rule(u8),
     RuleSetting(u8, u8),
     RulesReset,
+    AddPack,
+    OpenMods,
     /// The Licenses page: a licence's share, the search box, the list, the
     /// chosen project's source and a piece of its licence.
     LicShare(u8),
@@ -238,7 +242,8 @@ enum Target {
 /// view, so the one holding the focus is scrolled into sight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Block {
-    /// A game is running: said for as long as it does.
+    /// A game is running, or a texture pack made a mod of: said for as long
+    /// as it is.
     Playing,
     /// The build, or Play .hack// ([`Top`]).
     Top,
@@ -285,10 +290,14 @@ enum Block {
     SaveTop,
     SaveRow(u16),
     SaveFoot,
-    /// The Rules page: its note, a rule, a rule's own setting.
+    /// The Rules page: its note, a rule, a rule's own setting, the cheats'
+    /// heading, the mods' and a mod.
     RulesNote,
     Rule(u8),
     RuleSetting(u8, u8),
+    Cheats,
+    Mods,
+    Mod(u8),
     /// The Licenses page: its note, the licences' shares, the search, the
     /// list, the chosen project and its licence in pieces.
     LicNote,
@@ -351,6 +360,10 @@ pub struct Launcher {
     /// The last build's failure and its log.
     failed: Option<(String, PathBuf)>,
     game: Option<Game>,
+    /// A texture pack being made a mod of.
+    pack: Option<Converting>,
+    /// What came of the last.
+    pack_done: Option<Banner>,
     options: Options,
     saves_move: Option<SavesMove>,
     /// The section whose Reset to defaults is asking.
@@ -455,6 +468,8 @@ impl Launcher {
             build_again: false,
             failed: None,
             game,
+            pack: None,
+            pack_done: None,
             options,
             saves_move: None,
             confirm_reset: None,
@@ -486,6 +501,9 @@ impl Launcher {
             _pad_poll: pad_poll,
         };
         me.note(&format!("piney-apples {}, data folder {}", crate::version(), me.places.root.display()));
+        for m in piney_mods::loaded() {
+            me.note(&m.to_string());
+        }
         me.pads.ignore();
         me.log_pads();
         if me.unwritable.is_none() {
@@ -530,7 +548,7 @@ impl Launcher {
     }
 
     fn busy(&self) -> bool {
-        self.job.is_some() || self.game.is_some()
+        self.job.is_some() || self.game.is_some() || self.pack.is_some()
     }
 
     fn card(&self) -> PathBuf {
@@ -675,6 +693,7 @@ impl Launcher {
                 self.banner = banner(Tone::Note, line);
             }
         }
+        changed |= self.poll_pack();
         match &mut self.game {
             Some(Game::Ours(p)) => {
                 if let Ok(Some(status)) = p.child.try_wait() {
@@ -743,7 +762,7 @@ impl Launcher {
     }
 
     /// A region's one build, the shown region's first: every disc found, the
-    /// build's own for the rest, a later volume without Infection left out.
+    /// build's own for the rest, one without the disc it needs beside it left out.
     /// Asked for while a build or a game runs, it comes once that ends: the
     /// builder cannot take a disc into a build already running. The other
     /// region's comes after it the same way.
@@ -796,8 +815,12 @@ impl Launcher {
             }
             said.push(added.message);
         }
-        if let Some(v) = Volume::PLAYED.into_iter().find(|&v| self.library.state(v) == State::WantsInfection) {
-            said.push(format!("To build {}, add Infection's disc too: its data is made with Infection's.", v.name()));
+        for v in Volume::PLAYED {
+            if let State::Wants(other) = self.library.state(v) {
+                let other = other.name();
+                said.push(format!("To build {}, add {other}'s disc too: its data is made with {other}'s.", v.name()));
+                break;
+            }
         }
         if self.job.is_some() || self.game.is_some() {
             said.push("It is built once the running build or game ends.".into());
@@ -816,7 +839,7 @@ impl Launcher {
     /// do not show usably, discs are found instead ([`crate::found`]).
     fn system_dialog(&mut self, what: Dialog, cx: &mut Context<Self>) {
         if game_mode() {
-            if what != Dialog::SaveFolder {
+            if matches!(what, Dialog::Discs | Dialog::ScanFolder) {
                 self.open_finder();
             }
             return;
@@ -830,12 +853,20 @@ impl Launcher {
         cx.spawn(async move |this, cx| {
             let answer = rx.await;
             let _ = this.update(cx, |this, cx| {
-                match answer {
-                    Ok(Ok(Some(paths))) => this.dialog_answer(what, paths, cx),
+                let failed = match answer {
+                    Ok(Ok(Some(paths))) => {
+                        this.dialog_answer(what, paths, cx);
+                        None
+                    }
                     // Closed without a choice.
-                    Ok(Ok(None)) => {}
-                    Ok(Err(e)) => this.dialog_failed(&format!("{e:#}")),
-                    Err(_) => this.dialog_failed("it closed without an answer"),
+                    Ok(Ok(None)) => None,
+                    Ok(Err(e)) => Some(format!("{e:#}")),
+                    Err(_) => Some("it closed without an answer".to_string()),
+                };
+                match failed {
+                    Some(why) if what == Dialog::TexturePack => this.pack_dialog_failed(&why),
+                    Some(why) => this.dialog_failed(&why),
+                    None => {}
                 }
                 cx.notify();
             });
@@ -863,6 +894,11 @@ impl Launcher {
             Dialog::SaveFolder => {
                 if let Some(dir) = paths.pop() {
                     self.move_saves_to(Some(dir));
+                }
+            }
+            Dialog::TexturePack => {
+                if let Some(dir) = paths.pop() {
+                    self.add_pack(&dir);
                 }
             }
         }
@@ -1017,7 +1053,7 @@ impl Launcher {
         let banner = self.banner.is_some().then_some(Block::Banner);
         match self.page {
             Page::Library => {
-                b.extend(self.game.is_some().then_some(Block::Playing));
+                b.extend((self.game.is_some() || self.pack.is_some()).then_some(Block::Playing));
                 b.extend(self.shown_update().map(|_| Block::Update));
                 b.push(Block::Intro);
                 b.extend((self.library.regions().len() > 1).then_some(Block::Regions));
@@ -1097,7 +1133,12 @@ impl Launcher {
             | Block::DbMore => self.database_targets(b),
             Block::SaveTop => vec![Target::SaveEditor],
             Block::SaveRow(_) | Block::SaveFoot => vec![],
-            Block::RulesNote | Block::Rule(_) | Block::RuleSetting(..) => self.rules_targets(b),
+            Block::RulesNote
+            | Block::Cheats
+            | Block::Rule(_)
+            | Block::RuleSetting(..)
+            | Block::Mods
+            | Block::Mod(_) => self.rules_targets(b),
             Block::LicNote
             | Block::LicShares
             | Block::LicSearch
@@ -1348,7 +1389,7 @@ impl Launcher {
             Target::OpenData => open_folder(&self.places.root, cx),
             Target::Volume(v) => match self.row_action(v) {
                 Some((RowAction::Play, true)) => self.play(Some(v)),
-                Some((RowAction::Add(_), true)) => self.system_dialog(Dialog::Discs, cx),
+                Some((_, true)) => self.system_dialog(Dialog::Discs, cx),
                 _ => {}
             },
             Target::Setting(_) | Target::UpdateCheck | Target::TextureUpscale | Target::TextureUpscaleScale => {
@@ -1358,6 +1399,9 @@ impl Launcher {
             Target::TextureUpscaleNow => {}
             Target::Rule(_) | Target::RuleSetting(..) => self.change_rule(t, None),
             Target::RulesReset => self.reset_rules(),
+            Target::AddPack if self.pack_can_be_added() => self.system_dialog(Dialog::TexturePack, cx),
+            Target::AddPack => {}
+            Target::OpenMods => open_folder(&self.places.mods(), cx),
             Target::Clear(k) if settings_page::is_button(k) => self.bind(k, Value::Button(None)),
             Target::Clear(k) => self.bind(k, Value::Key(None)),
             Target::Reset(_) | Target::ConfirmReset(_) | Target::CancelReset => self.answer_reset(t),
@@ -1575,6 +1619,8 @@ enum Dialog {
     ScanFolder,
     /// The save folder.
     SaveFolder,
+    /// A texture pack made for PCSX2.
+    TexturePack,
 }
 
 impl Dialog {
@@ -1583,6 +1629,7 @@ impl Dialog {
             Dialog::Discs => "Add",
             Dialog::ScanFolder => "Scan",
             Dialog::SaveFolder => "Use for saves",
+            Dialog::TexturePack => "Add",
         }
     }
 }
@@ -1591,15 +1638,21 @@ impl Dialog {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RowAction {
     Play,
-    /// Add a disc: this volume's, or Infection's for a later one.
-    Add(&'static str),
+    /// Add its disc.
+    Add,
+    /// Point at its disc again.
+    Find,
+    /// Add the disc its data needs beside it.
+    AddOther(Volume),
 }
 
 impl RowAction {
-    fn label(self) -> &'static str {
+    fn label(self) -> SharedString {
         match self {
-            RowAction::Play => "Play",
-            RowAction::Add(label) => label,
+            RowAction::Play => "Play".into(),
+            RowAction::Add => "Add disc".into(),
+            RowAction::Find => "Find the disc".into(),
+            RowAction::AddOther(v) => format!("Add {}'s disc", v.name()).into(),
         }
     }
 }
@@ -1608,7 +1661,7 @@ impl Launcher {
     /// Whether volume `v` is being built now.
     fn building(&self, v: Volume) -> bool {
         let found = matches!(self.library.disc(v).map(|d| &d.check), Some(Check::Found(_)));
-        let left_out = self.library.state(v) == State::WantsInfection;
+        let left_out = matches!(self.library.state(v), State::Wants(_));
         self.job.is_some() && self.job_region == v.region() && !left_out && (found || self.library.is_built(v))
     }
 
@@ -1625,9 +1678,9 @@ impl Launcher {
             State::Ready => (RowAction::Play, free),
             // Built by the library's one build, not from the row.
             State::ReadyToBuild | State::NeedsRebuild(_) => return None,
-            State::WantsInfection => (RowAction::Add("Add Infection's disc"), free),
-            State::Moved(_) => (RowAction::Add("Find the disc"), free),
-            State::NoDisc => (RowAction::Add("Add disc"), free),
+            State::Wants(other) => (RowAction::AddOther(other), free),
+            State::Moved(_) => (RowAction::Find, free),
+            State::NoDisc => (RowAction::Add, free),
         })
     }
 }
@@ -1680,14 +1733,14 @@ fn playing_name(v: Option<Volume>) -> String {
 }
 
 /// A state, said on its row.
-fn state_text(s: &State) -> &'static str {
+fn state_text(s: &State) -> SharedString {
     match s {
-        State::NoDisc => "No disc",
-        State::Moved(_) => "Disc moved",
-        State::WantsInfection => "Needs Infection's disc too",
-        State::ReadyToBuild | State::NeedsRebuild(Why::OtherDisc) => "Not built yet",
-        State::NeedsRebuild(Why::OtherVersion) => "Needs updating",
-        State::Ready => "Built",
+        State::NoDisc => "No disc".into(),
+        State::Moved(_) => "Disc moved".into(),
+        State::Wants(other) => format!("Needs {}'s disc too", other.name()).into(),
+        State::ReadyToBuild | State::NeedsRebuild(Why::OtherDisc) => "Not built yet".into(),
+        State::NeedsRebuild(Why::OtherVersion) => "Needs updating".into(),
+        State::Ready => "Built".into(),
     }
 }
 
@@ -1695,7 +1748,7 @@ fn state_tone(s: &State) -> gpui::Rgba {
     match s {
         State::Ready => theme::good(),
         State::ReadyToBuild | State::NeedsRebuild(_) => theme::accent(),
-        State::Moved(_) | State::WantsInfection => theme::warn(),
+        State::Moved(_) | State::Wants(_) => theme::warn(),
         State::NoDisc => theme::muted_light(),
     }
 }
@@ -1961,6 +2014,9 @@ impl Launcher {
             Block::RulesNote => self.rules_note(cx),
             Block::Rule(i) => self.rule_row(i, cx),
             Block::RuleSetting(i, j) => self.rule_setting_row(i, j, cx),
+            Block::Cheats => rules_page::cheats_heading(),
+            Block::Mods => self.mods_heading(cx),
+            Block::Mod(i) => rules_page::mod_row(i),
             Block::LicNote
             | Block::LicShares
             | Block::LicSearch
@@ -2037,6 +2093,10 @@ impl Launcher {
     }
 
     fn playing_view(&self) -> AnyElement {
+        if let Some(text) = self.pack_running() {
+            let text = format!("{text} Play and the build wait until it is done.");
+            return banner_line(&Banner { tone: Tone::Note, text });
+        }
         let what = match &self.game {
             Some(Game::Ours(p)) => format!("Playing {}.", playing_name(p.volume)),
             _ => "A game started earlier is still running.".to_string(),
@@ -2060,7 +2120,7 @@ impl Launcher {
                     .min_w_0()
                     .text_size(px(15.))
                     .text_color(theme::muted_light())
-                    .child("Drop your .hack disc images (.iso) here, or add them: the four North American volumes, or Japan's first two."),
+                    .child("Drop your .hack disc images (.iso) here, or add them: the four North American volumes, or the four Japanese ones."),
             )
             .child(
                 div()
@@ -2266,13 +2326,13 @@ impl Launcher {
         // The state in words where it needs saying: built is said by the
         // lit bar and Play; the build's progress is in the panel above.
         let said = if playing {
-            Some(("Playing".to_string(), theme::good()))
+            Some((SharedString::from("Playing"), theme::good()))
         } else if building {
-            Some(("Building".to_string(), accent))
+            Some(("Building".into(), accent))
         } else if ready {
             None
         } else {
-            Some((state_text(&state).to_string(), state_tone(&state)))
+            Some((state_text(&state), state_tone(&state)))
         };
         let pill = said.map(|(text, mark)| {
             div()
@@ -2289,7 +2349,7 @@ impl Launcher {
         let action = self.row_action(v).map(|(a, enabled)| {
             let look = match a {
                 RowAction::Play => Look::Primary,
-                RowAction::Add(_) => Look::Secondary,
+                _ => Look::Secondary,
             };
             styled_button(
                 SharedString::from(format!("row-{}", v.id())),
@@ -2766,10 +2826,10 @@ impl Render for Launcher {
                     },
                 )
             })
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                if this.unwritable.is_none() {
-                    this.add_paths(paths.paths().to_vec(), cx);
-                }
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| match paths.paths() {
+                _ if this.unwritable.is_some() => {}
+                [dir] if this.page == Page::Rules && dir.is_dir() => this.add_pack(dir),
+                paths => this.add_paths(paths.to_vec(), cx),
             }))
             .drag_over::<ExternalPaths>(|s, _, _, _| s.border_2().border_color(theme::focus()))
             .children(bar)

@@ -517,7 +517,8 @@ impl Console {
             k.colour = if i == lines - 1 { [128, 128, 64, 128] } else { [128, 128, 128, 128] };
             ctx.disp(fonts, &mut k, LAYER, &view, text.as_bytes(), &names);
         }
-        let m = ctx.finish();
+        let mut m = ctx.finish();
+        m.widen((frame.width - piney_render::SCREEN_WIDTH) / 2);
         frame.uploads = m.uploads;
         frame.cmds.extend(m.cmds);
     }
@@ -701,6 +702,8 @@ mod tests {
             c.commands,
             [
                 "deflicker",
+                "draw_distance",
+                "enlarge_textures",
                 "fast_forward_button",
                 "fast_forward_key",
                 "fast_forward_mode",
@@ -715,9 +718,12 @@ mod tests {
                 "load_state_key",
                 "memory",
                 "minimap_scale",
+                "mod_sounds",
+                "mod_textures",
                 "pad_log",
                 "pads",
                 "party_panel_scale",
+                "picture_shape",
                 "render_scale",
                 "rewind",
                 "rewind_button",
@@ -725,11 +731,14 @@ mod tests {
                 "rewind_memory",
                 "rewind_seconds",
                 "rewind_to",
+                "rounder_characters",
                 "rule",
                 "rules",
                 "save_state_button",
                 "save_state_key",
                 "settings",
+                "smooth_far_textures",
+                "sound",
                 "split_hud_sizing",
                 "state_button",
                 "state_load",

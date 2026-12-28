@@ -5,14 +5,51 @@
 //! Rust. New hooks are added as new variants; a rule names the ones it
 //! listens to in its manifest.
 
+pub use piney_events::Source;
 use serde::{Deserialize, Serialize};
 
 use crate::mail::MailId;
 
-/// Which hook, as a manifest lists them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum HookKind {
+/// The hooks, each listed once: its kind, the variant that carries its view
+/// (the structure of the same name) and the name a script's function has.
+macro_rules! hooks {
+    ($($hook:ident),+ $(,)?) => {
+        /// Which hook, as a manifest lists them.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[non_exhaustive]
+        pub enum HookKind {
+            $($hook,)+
+        }
+
+        impl HookKind {
+            pub const ALL: &[HookKind] = &[$(HookKind::$hook,)+];
+
+            /// Its name in small letters: `dungeon_entered`.
+            pub fn name(self) -> String {
+                small(match self {
+                    $(HookKind::$hook => stringify!($hook),)+
+                })
+            }
+        }
+
+        /// A hook and its view.
+        #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[non_exhaustive]
+        pub enum Hook {
+            $($hook($hook),)+
+        }
+
+        impl Hook {
+            pub fn kind(&self) -> HookKind {
+                match self {
+                    $(Hook::$hook(_) => HookKind::$hook,)+
+                }
+            }
+        }
+    };
+}
+
+hooks! {
     DungeonEntered,
     StatueOpened,
     RoomLeft,
@@ -25,43 +62,35 @@ pub enum HookKind {
     Operate,
     Draw,
     ItemNamed,
+    MapDrawn,
+    Arrived,
+    InfectionMoved,
+    ExperienceGained,
+    ActionButton,
+    WallMet,
+    FoeMet,
+    FoeFelled,
+    ProtectBroken,
+    FoeDrained,
+    ItemGot,
+    ItemGiven,
+    SkillLearned,
+    LevelGained,
+    FieldLeft,
+    AreaNamed,
+    AreaCleared,
 }
 
-/// A hook and its view.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum Hook {
-    DungeonEntered(DungeonEntered),
-    StatueOpened(StatueOpened),
-    RoomLeft(RoomLeft),
-    DungeonLeft(DungeonLeft),
-    GameStarted(GameStarted),
-    DesktopEntered(DesktopEntered),
-    MailSent(MailSent),
-    MailRead(MailRead),
-    MailReplied(MailReplied),
-    Operate(Operate),
-    Draw(Draw),
-    ItemNamed(ItemNamed),
-}
-
-impl Hook {
-    pub fn kind(&self) -> HookKind {
-        match self {
-            Hook::DungeonEntered(_) => HookKind::DungeonEntered,
-            Hook::StatueOpened(_) => HookKind::StatueOpened,
-            Hook::RoomLeft(_) => HookKind::RoomLeft,
-            Hook::DungeonLeft(_) => HookKind::DungeonLeft,
-            Hook::GameStarted(_) => HookKind::GameStarted,
-            Hook::DesktopEntered(_) => HookKind::DesktopEntered,
-            Hook::MailSent(_) => HookKind::MailSent,
-            Hook::MailRead(_) => HookKind::MailRead,
-            Hook::MailReplied(_) => HookKind::MailReplied,
-            Hook::Operate(_) => HookKind::Operate,
-            Hook::Draw(_) => HookKind::Draw,
-            Hook::ItemNamed(_) => HookKind::ItemNamed,
+/// `DungeonEntered` as `dungeon_entered`.
+fn small(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 2);
+    for c in name.chars() {
+        if c.is_ascii_uppercase() && !out.is_empty() {
+            out.push('_');
         }
+        out.push(c.to_ascii_lowercase());
     }
+    out
 }
 
 /// Which dungeon: `game.server`, the area's three words (`WORLD_MAN` A, B,
@@ -315,6 +344,8 @@ pub enum Target {
     Member(i32),
     /// A town's or a field's NPC (by `npcTbl` code).
     Npc(i32),
+    /// A foe, by its row of `enemyTbl`, or of `bossTbl` for a boss.
+    Foe { boss: bool, row: i32 },
     /// Anything else, by its base type flags.
     Other(u32),
 }
@@ -350,7 +381,8 @@ pub struct Draw {
 /// An item, with what the game's tables have of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
-    /// 0 to 5 the jobs' weapons, 6 to 9 head, body, hands and legs; past
+    /// 0 to 5 the weapons of Twin Blade, Blademaster, Heavy Blade, Heavy
+    /// Axe, Long Arm and Wavemaster, 6 to 9 head, body, hands and legs; past
     /// those no equipment.
     pub cat: i32,
     pub id: i32,
@@ -359,6 +391,29 @@ pub struct Item {
     /// Armor's weight (`ccEquipParam.level`), 1 to 3; else 0.
     pub weight: i32,
     pub price: i32,
+    /// What equipment adds to its wearer; else nothing.
+    pub adds: Adds,
+}
+
+/// What a piece adds to its wearer's parameters (`ccCharParamElement`), as
+/// the menus list them; below 0 it takes away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Adds {
+    pub physical: Power,
+    pub magical: Power,
+    /// Earth, water, fire, wood, thunder and darkness.
+    pub elements: [i32; 6],
+    pub mind: i32,
+    pub body: i32,
+}
+
+/// The physical or the magical four of [`Adds`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Power {
+    pub attack: i32,
+    pub defence: i32,
+    pub accuracy: i32,
+    pub evasion: i32,
 }
 
 /// Someone an item can be for: what their job may wear, and what they do.
@@ -401,4 +456,302 @@ pub struct ItemNamed {
     pub wearers: Vec<Wearer>,
     /// What Kite carries.
     pub bag: Vec<Item>,
+}
+
+/// Which map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Map {
+    Town,
+    Field,
+    /// The floor the party is on.
+    Dungeon,
+}
+
+/// What a map marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum Mark {
+    /// A magic portal, or a gimmick (a box, a food, a statue, a spring).
+    Thing(Thing),
+    StairsUp,
+    StairsDown,
+}
+
+/// The corner's map is about to be drawn, as it is every frame out of
+/// battle until the player turns it off. Action:
+/// [`crate::Action::Reveal`]; with none, the game's own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapDrawn {
+    pub map: Map,
+    /// The marks it leaves out: a field's portals until a Fairy's Orb is
+    /// spent there (`WORLD::ShowMap`), and what stands in a dungeon's rooms
+    /// until they are entered or an orb is spent (`DUNGEON::ShowMap`).
+    pub hidden: Vec<Mark>,
+}
+
+/// An area out of the Chaos Gate: `game.server`, its three words
+/// (`WORLD_MAN` A, B, C) and `game.field` (0 for one made of keywords, a
+/// story area's number else).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AreaKey {
+    pub server: i32,
+    pub words: [i32; 3],
+    pub field: i32,
+}
+
+/// A field left, for its dungeon, a town or a scene of the story: what its
+/// setters placed that still stands (as [`DungeonLeft`]'s). They place it
+/// all again as it is next entered. Mail actions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldLeft {
+    pub area: AreaKey,
+    pub standing: Vec<Thing>,
+}
+
+/// A page of the Chaos Gate is about to write an area's three words, as it
+/// does every frame: a row of the Word List or of the history, or the
+/// address on the keyword screen once all three are there. Action:
+/// [`crate::Action::Colour`]; with none, the game's white.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AreaNamed {
+    /// The page, by the game's number (docs/engine/field-ui.md, "Every menu
+    /// number"): 57 Random, 58 New Keyword, 59 Word List, 60 the history ...
+    pub menu: i32,
+    pub area: AreaKey,
+}
+
+/// Somewhere in The World with a map of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum Place {
+    Town {
+        server: i32,
+        town: i32,
+    },
+    Field {
+        area: AreaKey,
+    },
+    /// A floor of the area's dungeon (`game.dungeon`, `game.floor`), all its
+    /// rooms.
+    Floor {
+        area: AreaKey,
+        dungeon: i32,
+        floor: i32,
+    },
+}
+
+/// So many of an item.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Carried {
+    pub cat: i32,
+    pub id: i32,
+    pub count: i32,
+}
+
+/// The party has come to another place, and this is the first frame there on
+/// which the player could open PERSONAL: no event holds the menus and none is
+/// up. Once for each coming, not for each room of a floor. Action:
+/// [`crate::Action::UseItem`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Arrived {
+    pub at: Place,
+    /// Where from; None on logging in.
+    pub from: Option<Place>,
+    /// The marks the place's map leaves out, as [`MapDrawn`] has them, the
+    /// player's map on or off.
+    pub hidden: Vec<Mark>,
+    /// What Kite carries, key items aside.
+    pub bag: Vec<Carried>,
+}
+
+/// What moves Kite's infection (`saveData.erosion`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum InfectedBy {
+    /// A Data Drain, by its skill: 2 Data Drain, 3 Drain Arc, 4 2128 Drain,
+    /// 5 Drain Heart.
+    Drain { skill: i32 },
+    /// The foes felled on this frame.
+    Felled,
+}
+
+/// Kite's infection has moved, in per cent: up after a Data Drain, its drops
+/// picked and its side effect still to be rolled (a drain that finds it full
+/// moves it from 100 to 100), or down by the foes felled. Action:
+/// [`crate::Action::Infection`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfectionMoved {
+    pub from: i32,
+    pub to: i32,
+    pub by: InfectedBy,
+}
+
+/// What a character is given experience for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum EarnedBy {
+    /// A foe of this level felled.
+    Felled { level: i32 },
+    /// DX addition, not upstream: [`AreaCleared`]'s lump sum, split the
+    /// same way a kill's experience is.
+    Bonus,
+}
+
+/// A character is given experience: at a foe felled each of the party still
+/// standing, and each member out of it who shares, one after the other. Not
+/// at level 99. Action: [`crate::Action::Experience`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExperienceGained {
+    /// Who, by `spcTbl` code: 0 is Kite.
+    pub member: i32,
+    pub in_party: bool,
+    pub level: i32,
+    /// What they have towards the next level, 1000 to each.
+    pub experience: i32,
+    /// What the game gives.
+    pub gained: i32,
+    /// DX addition, not upstream: what `gained` would be in the party,
+    /// before a member out of it has its share cut. Lets a rule compute
+    /// its own share of it from the full amount, rather than scale a
+    /// share already cut by the game's own fixed percent.
+    pub full: i32,
+    pub by: EarnedBy,
+}
+
+/// DX addition, not upstream: every portal of an area opened (the engine's
+/// own `AreaCleared`, a field's or a dungeon's), with the visit's
+/// accumulated kill experience so far. Action: [`crate::Action::Bonus`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AreaCleared {
+    pub total: i32,
+}
+
+/// What Kite's command target is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Aim {
+    pub at: Target,
+    /// A blow of his from where he stands lands on it.
+    pub in_reach: bool,
+}
+
+/// The game reads the action button: each frame, pushed or not, on which
+/// Kite is his own master and free to act (no menu up, no skill running that
+/// bars one, not down or held, operation 9 open), and each frame an event
+/// waits for the player's blows. Action: [`crate::Action::Push`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionButton {
+    /// Pushed on this frame, which is what the game goes by.
+    pub pushed: bool,
+    /// Down.
+    pub held: bool,
+    pub target: Option<Aim>,
+    /// A blow of his still runs: the game starts no other until it is over.
+    pub busy: bool,
+    /// The party is in a fight.
+    pub in_battle: bool,
+}
+
+/// A wall is in Kite's way: it stops his step of this frame or turns it
+/// aside, or pushes him out where he stands in it. Each frame it does.
+/// Places are in whole units of the world, x and y. Action:
+/// [`crate::Action::Pass`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WallMet {
+    pub on: Map,
+    pub from: [i32; 2],
+    /// Where the step ends without the wall, and with it.
+    pub to: [i32; 2],
+    pub instead: [i32; 2],
+    /// The party is in a fight.
+    pub in_battle: bool,
+}
+
+/// A foe, by its row of `enemyTbl`, or of `bossTbl` for a boss (each form
+/// of one has its own).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Foe {
+    pub boss: bool,
+    pub row: i32,
+}
+
+/// A foe has come into a fight: an enemy as it is put there, a boss as its
+/// fight begins, and each later form of it. Mail actions, as at every hook
+/// from here on: what each tells of has been done, and is in the save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoeMet {
+    pub foe: Foe,
+    pub at: Option<Place>,
+}
+
+/// A foe has fallen: an enemy at the end of its death, a boss as it leaves
+/// with no HP (its last form only). Mail actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoeFelled {
+    pub foe: Foe,
+    pub at: Option<Place>,
+}
+
+/// A foe's Protect has been broken: Data Drain works on it now. Mail
+/// actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtectBroken {
+    pub foe: Foe,
+    pub at: Option<Place>,
+}
+
+/// A foe has been Data Drained, and the items that gave. Mail actions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoeDrained {
+    pub foe: Foe,
+    pub got: Vec<Carried>,
+    pub at: Option<Place>,
+}
+
+/// An item has gone into Kite's bag, or among his key items, and where it
+/// came from. Mail actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemGot {
+    pub item: Carried,
+    pub from: Source,
+    pub at: Option<Place>,
+}
+
+/// Kite has given a party member an item. Mail actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemGiven {
+    /// By `spcTbl` code.
+    pub member: i32,
+    pub item: Carried,
+    pub at: Option<Place>,
+}
+
+/// A character has learned a skill for good, not one a piece of equipment
+/// lends. Mail actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillLearned {
+    /// By `spcTbl` code: 0 is Kite.
+    pub member: i32,
+    pub skill: i32,
+    pub at: Option<Place>,
+}
+
+/// A character has gained a level, and is at `level` now. Mail actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LevelGained {
+    /// By `spcTbl` code: 0 is Kite.
+    pub member: i32,
+    pub level: i32,
+    pub at: Option<Place>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hook_goes_by_its_name_in_small_letters() {
+        let names: Vec<String> = HookKind::ALL.iter().map(|k| k.name()).collect();
+        assert_eq!((names[0].as_str(), names[10].as_str()), ("dungeon_entered", "draw"));
+        assert!(names.iter().enumerate().all(|(i, n)| !names[..i].contains(n)));
+    }
 }

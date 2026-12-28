@@ -2,22 +2,36 @@
 title: Rule hooks, the port's rules that may change play
 status: solid
 volumes: all
-covers: piney_rules (Rule, Manifest, Setting, Value, Config, Cx, register, all, find), piney_rules::hook (Hook, HookKind, DungeonKey, Thing, Placed, Fresh, Statue, Object, DungeonEntered, StatueOpened, RoomLeft, DungeonLeft, GameStarted, DesktopEntered, MailSent, MailRead, MailReplied, Operate, Target, ObjectKind, Trap, Draw, Stage, ItemNamed, Item, Wearer), piney_rules::action (Action, Breakable, Order, Look, Drawn), piney_rules::book (Book, State, Json, Legacy), piney_rules::mail (PORT_SLOTS, MailText, Reply, MailId, PortMail, deliver, mark_read), piney_rules::sidecar (Side, write, read, restamp, legacy), piney_rules::bundled (dungeons_remember, old_worlds, fortune_wire, glows_fade, upgrade_hints), Area::rules_operate (the Operate hook), Session::ask_looks (the Draw hook), piney_render::Looks, piney_fieldui::names::Names (the ItemNamed hook), MenuCtrl::use_instead and menus::target::use_instead (UseItem), piney_event::Host::rules, piney_world::rules, World::rules_entries and rules_leave, Combat::start_entries (the DungeonEntered hook), Mailer port mails and its MailRead and MailReplied hooks, content::port_mail, SaveSys read_rules, settings::RULE_ALIASES and store_rules, the launcher's Rules page, settings.toml rule. lines, the console's rule and rules, the pad log's rule lines
-worklog: 658, 753
+covers: piney_rules::happened, piney_rules (Rule, Manifest, Setting, Kind, Choice, Value, Config, Cx, register, all, find), piney_rules::hook (Hook, HookKind, DungeonKey, Thing, Placed, Fresh, Statue, Object, DungeonEntered, StatueOpened, RoomLeft, DungeonLeft, FieldLeft, AreaNamed, Foe, FoeMet, FoeFelled, ProtectBroken, FoeDrained, ItemGot, ItemGiven, SkillLearned, LevelGained, Source, GameStarted, DesktopEntered, MailSent, MailRead, MailReplied, Operate, Target, ObjectKind, Trap, Draw, Stage, ItemNamed, Item, Adds, Power, Wearer, MapDrawn, Map, Mark, Arrived, Place, AreaKey, Carried, InfectionMoved, InfectedBy, ExperienceGained, EarnedBy, ActionButton, Aim, WallMet), piney_rules::action (Action, Breakable, Order, Look, Drawn, Paint), piney_rules::book (Book, State, Json, Legacy), piney_rules::mail (PORT_SLOTS, MailText, Reply, MailId, PortMail, deliver, mark_read), piney_rules::sidecar (Side, write, read, restamp, legacy), piney_rules::bundled (dungeons_remember, old_worlds, fortune_wire, glows_fade, upgrade_hints, portals_shown), Area::rules_operate (the Operate hook), Area::rules_map_drawn (the MapDrawn hook), Session::ask_looks (the Draw hook), piney_render::Looks, piney_render::Paint, piney_fieldui::names::Names (the ItemNamed hook), MenuCtrl::use_instead and menus::target::use_instead (UseItem), piney_event::Host::rules, piney_world::rules, World::rules_entries and rules_leave, Combat::start_entries (the DungeonEntered hook), Mailer port mails and its MailRead and MailReplied hooks, content::port_mail, SaveSys read_rules, settings::RULE_ALIASES and store_rules, the launcher's Rules page, settings.toml rule. lines, the console's rule and rules, the pad log's rule lines
+worklog: 658, 753, 761, 763, 765, 772, 773, 774, 778, 779, 780, 781, 782
 ---
 
 # Rule hooks
 
 Not the game's. A **rule** is a piece of the port that may change play:
 hooks at fixed points of the game hand it plain data, it answers with
-actions, and the port keeps its state for it. `crates/piney-rules`. Five
+actions, and the port keeps its state for it. `crates/piney-rules`. Thirteen
 rules are bundled: **Dungeons remember** ([no-cheese.md](no-cheese.md),
 off by default), **Helba's mail** (Old Worlds, on by default),
 **Fortune Wire at hand** (issue #86, off by default), **Glows fade in
-fog** (issue #107, off by default) and **Upgrade hints** (off by default). A rule
-is written in Rust today; the interface is shaped so that a WASM module
-or a script can stand behind it later: views and state in, state and
-actions out, nothing shared.
+fog** (issue #107, off by default), **Upgrade hints** (off by default),
+**Portals shown** (a field's map shows its magic portals without a
+Fairy's Orb, and by its option a dungeon's map those of the rooms not
+entered yet; off by default), **Fairy's Orb on arrival** (issue #106:
+an orb from the bag used on entering a field or a dungeon's floor; off by
+default), **Infection limit** (issue #93: Data Drain never brings the
+infection past 99 %, or a lower limit; off by default), **Keep attacking**
+(issue #91: Kite's blows go on while the attack button is held, or from one
+press to the next; off by default), **Experience**
+(issue #96: a foe felled gives 200 % of the game's, or 0 to 1000; a cheat,
+off by default), **Walk through walls** (issue #96: no wall stops Kite; a
+cheat, off by default), **Kite's outfit** (issue #104: the green he begins
+in or the red one, whatever the story says, in any colour; off by default) and
+**Cleared areas** (issue #95: the Chaos Gate shows an area in green once every
+chest of its dungeon is opened and its boss beaten; off by default). Those are
+written in Rust. A player's own are scripts in a mods folder, on the same hooks:
+[mods.md](mods.md). Views and state go in, state and actions come out,
+and nothing is shared.
 
 **With no rule on, the game is the PS2's.** A hook point first asks
 whether any rule listens (`Book::listening`); with none it builds no
@@ -27,7 +41,8 @@ tests check it frame for frame (Tests, below).
 The crate is its own, not part of `piney-events`: those events are
 observe-only ("listening never changes the game", docs/port/events.md),
 and the launcher and the journal depend on that crate. Rules act, keep
-saved state and need the save.
+saved state and need the save. What the events tell of reaches rules as hooks
+too ([below](#the-hooks-the-events-make)).
 
 ## A rule
 
@@ -47,17 +62,35 @@ A rule keeps nothing between calls; everything it remembers is its
 | `id` | the key of its state, its switch and its settings (`dungeons_remember`) |
 | `name`, `about` | for the Settings page and the console's `rules` |
 | `on_by_default` | its switch when the player has not set it |
+| `cheat` | whether it makes the game easier than it was made to be. Nothing in the port treats such a rule another way; the Rules page has them under a heading of their own and the console's `rules` says so |
 | `carries` | whether its state goes with a save CONVERT carries into the next volume |
 | `hooks` | the hooks it listens to; it hears no other |
-| `settings` | its own settings: a name, a default (`Value::Bool` or `Value::Int`), a line of help |
+| `settings` | its own settings (below) |
 
-`Cx` hands the volume, whether the rule is on, and its settings
-(`cx.setting(name)`).
+`Cx` hands the volume, whether the rule is on, and its settings.
+
+**A rule's own settings.** A `Setting` is a `name` for the settings line, a
+`label` and a line of `help` for the page, and a `kind`, which says what it
+takes and its default:
+
+| kind | takes | on the page | in a hook |
+| --- | --- | --- | --- |
+| `Switch(on)` | `on`, `off` | a switch | `cx.switch(name)` |
+| `Number { default, from, to, step }` | a whole number in the range | the number between two arrows, by `step` | `cx.number(name)` |
+| `Choice(&[Choice { name, label }])` | one of the names, the first by default | the labels side by side | `cx.choice(name)`, the name |
+
+A line with another value is refused, saying what the setting takes. A value a
+save state or a file still has from a version that took it reads as the default.
+`register` refuses a rule with a setting no line could set (a name of two words or
+used twice, a choice called `on`), and a test holds the bundled ones to the same.
+A way to play the rule differently is a setting of it, not another rule: Upgrade
+hints has three (`by`, `lists`, `lesser`).
 
 **Registered by id.** The bundled rules are `piney_rules::bundled::ALL`;
 `piney_rules::register(&'static dyn Rule)` adds one more (a test's, a
-host's), refused when its id is taken. Hooks reach rules in that order:
-the bundled ones, then the registered.
+host's), refused when its id is taken or is not one word; `register_all` adds
+several, or none of them when one is refused (a mod's). Hooks reach rules in
+that order: the bundled ones, then the registered.
 
 **Reached.** A hook reaches a rule that listens to it and is on, or that
 has something under way (its `run` state is not null). So a visit begun
@@ -67,7 +100,9 @@ with the rule on goes on to its end when the switch goes off meanwhile
 ## The hooks
 
 Each hook is a variant of `piney_rules::Hook` carrying its view, all
-plain data (serde, no references into the game).
+plain data (serde, no references into the game). They are listed once
+(`hooks!`), which also makes `HookKind`, `HookKind::ALL` and the name a
+script's function has (`HookKind::name`: `dungeon_entered`).
 
 | hook | fires | view | actions taken |
 | --- | --- | --- | --- |
@@ -75,6 +110,7 @@ plain data (serde, no references into the game).
 | `StatueOpened` | as a room or the dungeon is left, for each idol row at act 1 or 2 | the key, the statue, its row | none |
 | `RoomLeft` | as a room is left | the key, floor, block, each breakable dummy's row while it stands (None once broken) | none |
 | `DungeonLeft` | as the dungeon is left (after the room's) | the key, every placed object still standing (on the lists, not owned, at rest) | none |
+| `FieldLeft` | a field in which the player could act is left for its dungeon, a town or a scene of the story (`World::leave`) | the area (`AreaKey`), every portal, food and symbol its setters placed that still stands. They place it all again, in the same places, as the field is next entered | mail |
 | `GameStarted` | the title's New Game, or CONVERT's `ConvGame` (and `--mode world`'s new game) | `carried` | mail |
 | `DesktopEntered` | the desktop set up, from the title or back from The World | `first`: from the title | mail |
 | `MailSent` | the event VM's `mail_add` (`NewMail` / `ReadNewMail`), right after the game's own delivery | the mail number, whether it was sent unread | mail |
@@ -82,7 +118,38 @@ plain data (serde, no references into the game).
 | `MailReplied` | a reply sent | the same, and the answer (0 the first, 1 the second) | mail |
 | `Draw` | the session's first frame of each stage (title, desktop, top page, The World), and the first frame after the rules change (`Session::ask_looks`) | the stage | `Look` |
 | `Operate` | the action button on a target, `CheckOperate(9)` passed and no event taking it, before the menu it opens (`Area::talk`'s `TalkRequest::Menu`) | the target (`Target`: an object by its kind (`ObjectKind`, the base type's menu: box, trapped box, breakable, symbol, statue, food ...), gimmick row and trap; a party member; an NPC; else its base type flags) and the menu (`openReqNum`) | `UseItem` |
-| `ItemNamed` | a list of the field's menus draws an item's name, each frame (`piney_fieldui::names::Names`): Items, Key Items, Discard, the full bag, a member's items, Status, Equipment, Buy, Sell, Elf's Haven, Trade, the Spring of Myst, Item List | the menu's number; the item (category, row, level, weight, price); whether the list greys it; `member`, on a page of one member's equipment, and `worn`, a piece that member has on; the `wearers`, that member or the party, each with the weapon and the weight the job may wear and what is worn; Kite's `bag` | `Colour` |
+| `ItemNamed` | a list of the field's menus draws an item's name, each frame (`piney_fieldui::names::Names`): Items, Key Items, Discard, the full bag, a member's items, Status, Equipment, Buy, Sell, Elf's Haven, Trade, the Spring of Myst, Item List | the menu's number; the item (category, row, level, weight, price, and what it `adds` to its wearer: both attacks, defences, accuracies and evasions, the elements, mind and body); whether the list greys it; `member`, on a page of one member's equipment, and `worn`, a piece that member has on; the `wearers`, that member or the party, each with the weapon and the weight the job may wear and what is worn; Kite's `bag` | `Colour` |
+| `AreaNamed` | a page of the Chaos Gate writes an area's three words, each frame (`piney_fieldui::names::area_colour`): the rows of the Word List and of the history, and the address at the top of the keyword screen once it has all three, so on New Keyword already while the third is chosen | the menu's number, and the area: the server, the words, and the story area they make there or 0 | `Colour` |
+| `MapDrawn` | a town's, a field's or a dungeon's map is about to be drawn, each frame out of battle while the player has it on (`Area::rules_map_drawn`) | which map; the marks it leaves out (`AreaMap::map_hidden`): a field's portals until an orb is spent there, and on a dungeon's floor the portals, gimmicks and stairs the map would mark if their rooms had been entered. A town's leaves out nothing | `Reveal` |
+| `Arrived` | the party has come to another town, field or dungeon floor, on the first frame there on which the player could open PERSONAL (`World::take_arrival`): `ccThGameCtrl` past the test of its button (`Targeting::free`: no menu up, none asked for, the menus not banned, Kite not held or down) and operation 11 open. Once for each coming: another room of the floor, or a scene set up again in the same place, is none. Nor is the frame that asks for a change of scene, on which `ccGame` has the next place already | the place (`Place`: a town; a field, by its `AreaKey`, the server, the three words and `game.field`; a dungeon's floor, with its area's key) and the one before (none on logging in); the marks its map leaves out, as `MapDrawn` has them, whether or not the player has the map on; what Kite carries (`Carried`: category, id, count), key items aside | `UseItem` |
+| `InfectionMoved` | Kite's infection (`saveData.erosion`) has moved: after a Data Drain's rules, its drops picked by the game's own number and its side effect not rolled yet (`World::data_drain`), or down with the foes felled on a frame (`ccExpDistributor`) | from and to, in per cent, and by what (`InfectedBy`: a drain, with its skill, or foes felled). A drain that finds it full is told as 100 to 100 | `Infection` |
+| `ExperienceGained` | a character is about to be given experience: at a foe's fall (`ccExpDistributor`, 91 frames into it), once for each foe and each who gains any, in the order of the 18 characters. The dead, those at level 99 and those out of the party without the save's two flags are not told of, as the game passes them over | who (`member`, the character's number, 0 Kite) and whether in the party; their level and what they have of the 1000 to the next; what the game gives, 0 for a share too small; and by what (`EarnedBy`: a foe felled, with its level) | `Experience` |
+| `ActionButton` | the game reads the action button, each frame it does, pushed or not: `ccThGameCtrl` past its tests before `CheckOperate(9)` (`Targeting::frame`: no menu up, no skill running that bars it, no event leading Kite, not held or down) with operation 9 open; and an event's wait for the player's blows (`player_skill`, by the confirm button) | whether it is `pushed` on the frame, all the game goes by, and `held`; Kite's command target (`Aim`: a `Target`, a foe by its table and row, and whether a blow lands on it from where he stands: alive, and 450 on the ground to its edge, as `ccPlayer::CheckNote` measures); whether a blow of his still runs (`busy`: the game starts no other); whether the party is in a fight | `Push` |
+| `WallMet` | a wall is in Kite's way, each frame it is: his step (`HitCheck`, from `ccPlayer`'s motion) ends elsewhere than it would with the same ground and the same bodies but no walls. It stops him, turns him aside along it, or pushes him out where he stands in it. Not told of a Grunty he rides, which the game's walls do not stop, nor of the members who follow him | the map (`Map`); in whole units of the world, where he is, where the step ends without the wall and where with it; whether the party is in a fight | `Pass` |
+
+### The hooks the events make
+
+Where the game does something the journal hears of, its code raises an event
+(docs/port/events.md). `piney_rules::happened` turns those into hooks, so
+they need no point of their own: a new event becomes a hook by a line there.
+They are told at the end of the frame, in the order raised, to a rule in The
+World (`Session::tell_rules`); each has `at`, the place, or nothing in a scene
+of the story that is none. What they tell of is done by then and in the save.
+All take the mail actions.
+
+| hook | the event | view, besides `at` |
+| --- | --- | --- |
+| `FoeMet` | `Fought`: an enemy's entry, a boss's start and each later form's | the foe (`Foe`: a boss or not, and its row of `bossTbl` or `enemyTbl`) |
+| `FoeFelled` | `Defeated`: an enemy at the end of its death, a boss leaving with no HP, by its last form | the foe |
+| `ProtectBroken` | `ProtectBroken`: Data Drain works on it now | the foe |
+| `FoeDrained` | `Drained` | the foe, and what the drain gave |
+| `ItemGot` | `GotItem`: into Kite's bag or his key items | the item with its count, and from where (`Source`: a chest, a trapped one, a statue, a shop, a drop, a trade, a gift, a drain, the story) |
+| `ItemGiven` | `Gave`: a present to a member | who, and the item |
+| `SkillLearned` | `LearnedSkill` | who, and the skill's row |
+| `LevelGained` | `LevelUp` | who, and the level reached |
+
+`Entered` and `FloorChanged` make none, as a rule has `Arrived` for them, and
+`Saved` none, as what a rule changed then would not be in the save.
 
 The objects' things (`Thing`) are an object kind (a portal, or a
 gimmick: a box, a food, a statue, a breakable), the row (`ent.id`; a box
@@ -92,7 +159,8 @@ lands.
 
 ## The actions
 
-`piney_rules::Action` (`#[non_exhaustive]`; more come with more hooks):
+`piney_rules::Action` (more come with more hooks; `piney-mods` has to give
+each one a function, or its tests do not build):
 
 | action | at | what |
 | --- | --- | --- |
@@ -102,8 +170,14 @@ lands.
 | `MarkRead { key }` | any hook | the rule's mail marked read when it is new or seen |
 | `Claim { slot, key, mail }` | `migrate` only | an older port's mail in a port slot taken as the rule's |
 | `UseItem { cat, id }` | `Operate` | the item used on the target in place of the menu, as Items then Target use it (`del_item`, `ccUseItemRequest`, the menu closing as an item used at once closes it); only when the bag holds one and the Target menu would list this target for it (`menus::target::candidates`), else the menu opens as ever. The menu opened is the one asked for; its handler gives way on its first frame (`MenuCtrl::use_instead`) |
-| `Look(Look)` | `Draw` | the frames drawn so until the port asks again (`piney_render::Looks`, which the GS reads). `Fog { drawn, colour }`: what goes onto the picture in that way (`Opaque`, `Mixed`, `Added`, `Subtracted`, by its blend) fades into `colour` and not into the scene's fog. With no `Look`, the GS's own drawing |
-| `Colour([r, g, b])` | `ItemNamed` | the name, its icon and its count in that colour, 128 full. Where the list greys the item the colour is brought down to the grey's brightness, so it still looks out of use |
+| the same | `Arrived` | the item used at once on Kite, as Items uses a book or a tool: Items opened without its window or sound (`OpenMenuNWD`), the world asleep under it, its handler giving way on its first frame to `del_item` and `ccUseItemRequest`. Left undone, and no menu opened, when the bag holds none or Items would not use it so there (`menus::item::at_once`): an item that wants a target, a key item, anything but a book in a town. Nor the Sprite Ocarina, which asks a question first |
+| `Look(Look)` | `Draw` | the frames drawn so until the port asks again (`piney_render::Looks`, which the GS reads). `Fog { drawn, colour }`: what goes onto the picture in that way (`Opaque`, `Mixed`, `Added`, `Subtracted`, by its blend) fades into `colour` and not into the scene's fog. With no `Look`, the GS's own drawing. `Picture { name, paint }`: the picture of that name, as [textures.md](textures.md#what-a-picture-is-called) names them, wherever it is drawn. `Paint`: as another picture of its file and size (`instead`); its hue turned by so many degrees, its saturation and its lightness in per cent of their own (`hue`, `saturation`, `light`); and that only where it plainly differs from another picture of its file (`unlike`), which picks a coat out of a person drawn in two; and only colours of some hues (`hues`). A mod's picture for the one shown is drawn as it is |
+| `Colour([r, g, b])` | `ItemNamed`, `AreaNamed` | the name, its icon and its count, or the area's words, in that colour, 128 full. Where the list greys the item the colour is brought down to the grey's brightness, so it still looks out of use |
+| `Reveal(place)` | `MapDrawn` | the mark at that place of `hidden` drawn on this frame's map as the map draws its own. An unseen room itself is no mark: `DUNGEON::ShowMap` builds a room to scan it, with draws from `fieldrand` |
+| `Infection(n)` | `InfectionMoved` | the infection is `n` instead, kept in 0 to 100. The side effect's roll and row read it from there |
+| `Experience(n)` | `ExperienceGained` | they are given `n` instead, 0 at least. The number over a member of the party shows it, none at 0, and the game's own check makes the levels of it, more than one at once if it reaches; at most what the game's 16 bits hold with what they have |
+| `Push(on)` | `ActionButton` | the button counts as pushed on this frame, or as not. What it then does is the game's: a blow, a box's menu, someone spoken to |
+| `Pass` | `WallMet` | this frame's step is the one without the wall. The ground still carries him, and where there is none under him he keeps his height; people, foes and boxes stand in his way as before |
 
 The mail actions are carried out by the book itself at every hook; the
 others go back to the hook's point, and a point that takes none says in
@@ -199,7 +273,8 @@ holds (`Legacy::unclaimed`), and Old Worlds claims 511.
   (`piney_game::settings::RULE_ALIASES`).
 - **Any rule**: `settings.toml` lines `rule.ID = on|off` and
   `rule.ID.SETTING = VALUE` (read, and written back as they were), and
-  the console's `rule ID on|off`, `rule ID SETTING VALUE` (for the run)
+  the console's `rule ID on|off`, `rule ID SETTING VALUE` (for the run),
+  `rule ID` (how it is set, and what each of its settings takes and does)
   and `rules` (each rule, on or off, its settings and line).
 - **The pad log** gets a `rule ID on|off` line (and one per setting) at
   power-on and at each change; the session takes the line as the console
@@ -229,8 +304,9 @@ with:
    no sidecar is made for it.
 3. Mail: give each mail a key of the rule's own and `Deliver` it; the
    book finds the slot. `MarkRead` by key.
-4. Add it to `bundled::ALL` (or `register` it), and, for a Settings row,
-   a row in the table and `RULE_ROWS`.
+4. Add it to `bundled::ALL` (or `register` it): the Rules page, the
+   settings lines, the console and the pad log have it and its settings
+   from the manifest.
 5. Tests: the rule's own unit tests on the book (no disc: hand it views),
    then a session test.
 
@@ -238,20 +314,17 @@ with:
 `bundled/old_worlds.rs` of a mail rule; `session::tests::rules` has a toy
 rule that removes every box.
 
-## For a host outside Rust
+## A host of other rules
 
-What a WASM or script host has to do, behind one `impl Rule`:
+`crates/piney-mods` is one, for scripts ([mods.md](mods.md)): behind one
+`impl Rule`, a manifest read from a file, each call's view and `Cx` turned
+into the script's values through serde, the state's `saved` and `run` in and
+out, actions out, a count of steps for each call and no other way into the
+game. Another kind (a WASM module) would do the same.
 
-- the manifest from the module (its id, hooks, settings, carries);
-- each call: the hook and `Cx` serialised (serde JSON or a binary form),
-  the state's `saved` and `run` text in; actions and the new text out.
-  The views and actions are plain data already, `#[non_exhaustive]` so
-  they can grow;
-- a fuel or time limit per call, and no other way into the game.
-
-Not done yet (plans/event-language.md): loading modules from a mods
-folder, the sandbox, a manifest file format, and load order between rules
-that answer the same hook.
+A host registers before anything asks which rules there are: the settings
+are read against `piney_rules::all()`, and so are the launcher's page, the
+console and a pad log's `rule` lines.
 
 ## Tests
 
@@ -273,6 +346,36 @@ that answer the same hook.
   read and first for a save that never had it, none with the rule off);
   a 0.1.13 save (511 and a `.nocheese`) loads, migrates and saves as
   `.rules`.
+- `piney-game` `session::tests::map_drawn`: in an ordinary field (0, one
+  made of keywords) the map with Portals shown on is the map after an orb's
+  `ShowMap`, and after an orb the rule adds nothing; in a dungeon the map is
+  the game's until the rule's option is on, and then has one mark more for
+  each portal in a room not entered.
+- `piney-game` `session::tests::arrived`, on every disc: in a field out of
+  the gate one orb goes and its portals are on the map; in a dungeon each
+  floor is one arrival and takes one orb, another room of it, a floor lit
+  before and the field outside none. With the menus banned, or operation 11
+  shut, the arrival waits. With no orb in the bag, the frames, the save, the
+  generators and the sound are those with the rule off.
+- `piney-game` `session::tests::infection`: a goblin drained at 99 % fills
+  the infection, and with Infection limit on leaves it at 99 with the same
+  drops; foes felled lower it by 2 to 4 each, told as one move a frame.
+- `piney-game` `session::tests::experience`: the first field's goblins
+  felled tell of Kite and of Orca once for each, with what the game then
+  gives them; at 1000 % both gain ten times that, levels and all, at 0 %
+  none, and the hook is told the same.
+- `piney-game` `session::tests::keep_attacking`: the button held is one blow
+  of Kite's, with the rule on a row of them until it is let go; by one press
+  they go on, and after the next press none starts.
+- `piney-game` `session::tests::through_walls`: in a town, a field and a
+  dungeon, BlackRose with him, Kite runs to the nearest wall and stops; with
+  the rule on he goes on through it, with it off again he comes back in (a
+  wall stops from its front alone), and with it on he runs on round the map's
+  edge.
+- `piney-game` `session::tests::kites_outfit`, on every disc: a frame of Mac
+  Anu is the game's own by the outfit the story has him in, and by the other
+  differs at him and his face in the HUD alone; turned by 240 degrees the red
+  is blue there and nothing else has changed.
 - `piney-game` `desktop::tests::new_game_events_run_on_the_desktop`: a
   toy rule hears each `MailRead`, Helba's with its `MailId`.
 - `desktop::openings::openings_match_the_game` runs with every rule off,

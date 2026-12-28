@@ -266,10 +266,13 @@ impl TypeRule {
         }
     }
 
-    /// The flag where only the crisis byte is known (a start with no save
-    /// to read): the crisis in Infection, unset from Mutation on.
-    pub fn save_flag_of_crisis(&self, crisis: bool) -> bool {
-        matches!(self.save_flag, SaveFlag::ETypes { .. }) && crisis
+    /// The same of what [`AreaFlags`](crate::area::AreaFlags) holds.
+    pub fn save_flag_in(&self, flags: crate::area::AreaFlags) -> bool {
+        match self.save_flag {
+            SaveFlag::ETypes { .. } => flags.crisis,
+            SaveFlag::RandomPath { .. } => flags.healed,
+            SaveFlag::None => false,
+        }
     }
 
     /// `dungeonType[0..1]` for an area: `event` 0 for a random area, else
@@ -441,17 +444,6 @@ impl FogRow {
     /// [`FogRow::ambient_bits`] as floats.
     pub fn ambient(&self) -> [f32; 3] {
         self.ambient_bits().map(f32::from_bits)
-    }
-
-    /// The GS fog value VU1 writes at depth `w` (255 no fog, 0 all fog):
-    /// `clamp(fogB + fogA * w, fMin, fMax)` with `ccDrawEnv::SetFog`
-    /// (main 0x00105820) making it run from 255 at `near` to
-    /// `2.55 * (100 - max)` at `far`.
-    pub fn fog_value(&self, w: f32) -> f32 {
-        let f_min = 2.55 * (100.0 - self.max);
-        let f_max = 2.55 * 100.0;
-        let t = (w - self.near) / (self.far - self.near);
-        (f_max + (f_min - f_max) * t).clamp(f_min, f_max)
     }
 }
 

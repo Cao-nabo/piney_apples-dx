@@ -32,6 +32,7 @@ pub static MANIFEST: Manifest = Manifest {
     name: "Helba's mail",
     about: "a new game gets one more mail, from Helba, about this port (Old Worlds); off, none arrives, and one already in the box stays",
     on_by_default: true,
+    cheat: false,
     carries: true,
     hooks: &[HookKind::GameStarted, HookKind::MailSent],
     settings: &[],
@@ -106,9 +107,9 @@ impl Rule for OldWorlds {
             }
             // A later volume's new game: in the box already read, where
             // `ReadNewMail` puts it (the first empty place).
-            (Hook::GameStarted(g), v) if v.later() && !g.carried => deliver(true, Order::Last),
+            (Hook::GameStarted(g), v) if v.game() != Game::Infection && !g.carried => deliver(true, Order::Last),
             // A carried save that never had it: read, with the oldest.
-            (Hook::GameStarted(_), v) if v.later() => deliver(true, Order::First),
+            (Hook::GameStarted(_), v) if v.game() != Game::Infection => deliver(true, Order::First),
             _ => Vec::new(),
         }
     }
@@ -164,9 +165,11 @@ mod tests {
         assert_eq!((order(&s), s.mail(511)), (vec![4, 511, 5, 320], 1));
         let started = |carried| Hook::GameStarted(GameStarted { carried });
         assert!(b.hook(Volume::Inf, &started(false), &mut s).is_empty());
-        let (mut b, mut s) = (Book::default(), save());
-        b.hook(Volume::Mut, &started(false), &mut s);
-        assert_eq!((order(&s), s.mail(511)), (vec![511], 4));
+        for v in [Volume::Mut, Volume::MutJp, Volume::OutJp, Volume::QuaJp] {
+            let (mut b, mut s) = (Book::default(), save());
+            b.hook(v, &started(false), &mut s);
+            assert_eq!((order(&s), s.mail(511)), (vec![511], 4), "{v}");
+        }
         let (mut b, mut s) = (Book::default(), save());
         s.new_mail(7);
         b.hook(Volume::Qua, &started(true), &mut s);

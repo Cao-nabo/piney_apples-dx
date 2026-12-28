@@ -7,7 +7,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use wgpu::util::DeviceExt;
 
+use super::pictures::{self, Makers};
 use super::pixel::TARGET_FORMAT;
+use crate::assets::{Image, Stand};
 use crate::{Assets, Filter, Gpu, Upload, Wrap};
 
 /// What a texture is known by: a file's texture through a palette, or a
@@ -26,13 +28,17 @@ struct GpuTex {
     texture: wgpu::Texture,
     /// One bind group per sampler (see [`sampler_index`]).
     groups: Vec<wgpu::BindGroup>,
-    /// The last frame a run-time upload was in.
+    /// The last frame a run-time upload, or a picture, was in.
     last_used: u64,
     /// DX addition, not upstream: a [`Shape::Prim`](crate::Shape::Prim)'s
     /// own texel coordinates count against the disc's own texture size,
     /// not this one's — equal to it unless a texpack's replacement is a
     /// different size. See [`Textures::size`].
     stock_size: (u32, u32),
+    /// Not the game's: what to read in its place, once there is one among
+    /// [`Textures::pictures`]. The draws' coordinates stay in this one's
+    /// size.
+    stand: Option<Stand>,
 }
 
 impl GpuTex {
@@ -41,7 +47,8 @@ impl GpuTex {
     }
 
     fn texels(&self) -> u64 {
-        u64::from(self.texture.width()) * u64::from(self.texture.height())
+        let level = |n| u64::from(self.texture.width() >> n) * u64::from(self.texture.height() >> n);
+        (0..self.texture.mip_level_count()).map(level).sum()
     }
 }
 
@@ -52,12 +59,34 @@ const BIG_UPLOAD: u64 = 256 * 256;
 /// frames after their last use, for when they come back.
 const UPLOAD_KEEP: u64 = 300;
 
-/// A sampler's place among the four ([`Textures::group`]).
+/// The texels pictures may hold (1 GB) before those that were in
+/// none of the last [`PICTURE_KEEP`] frames go, to be read again when they
+/// are drawn again.
+const PICTURES: u64 = 1 << 28;
+const PICTURE_KEEP: u64 = 600;
+/// How many texels of pictures are sent to the GPU in a frame, and one more.
+const A_FRAME: u64 = 1 << 24;
+
+/// The GS's own sampler for `filter` and `wrap`, its place among the six
+/// ([`Textures::group`]). It reads level 0 alone.
 pub fn sampler_index(filter: Filter, wrap: Wrap) -> usize {
     (filter == Filter::Linear) as usize * 2 + (wrap == Wrap::Clamp) as usize
 }
 
+/// The first of the two that read a texture's smaller levels too
+/// ([`Textures::set_smooth_far`]), as a player's picture is always read.
+const SMOOTH: usize = 4;
+/// How many texels across a slanted surface's pixel those two may take.
+const ANISOTROPY: u16 = 16;
+
+/// The one of the two for `wrap`.
+pub(super) fn smooth_sampler(wrap: Wrap) -> usize {
+    SMOOTH + (wrap == Wrap::Clamp) as usize
+}
+
 pub struct Textures {
+    /// Not the game's: whether models read the smaller levels.
+    smooth_far: bool,
     layout: wgpu::BindGroupLayout,
     samplers: Vec<wgpu::Sampler>,
     held: HashMap<TexKey, GpuTex>,
@@ -67,20 +96,27 @@ pub struct Textures {
     copies: Vec<GpuTex>,
     /// The last frame's picture ([`TexKey::Previous`]), target-sized.
     previous: Option<GpuTex>,
-    /// Frames drawn, for the uploads' ages.
+    /// Frames drawn, for the ages of what goes unused.
     frame_no: u64,
+    /// What is drawn in textures' places; None while one is made, or cannot
+    /// be. They outlast the game's files, which many of them serve.
+    pictures: HashMap<Stand, Option<GpuTex>>,
+    /// What makes them, from the first on.
+    makers: Option<Makers>,
 }
 
 impl Textures {
     pub(super) fn new(gpu: &Gpu) -> Textures {
         let layout = texture_layout(&gpu.device);
         let samplers = [
-            (Filter::Nearest, Wrap::Repeat),
-            (Filter::Nearest, Wrap::Clamp),
-            (Filter::Linear, Wrap::Repeat),
-            (Filter::Linear, Wrap::Clamp),
+            (Filter::Nearest, Wrap::Repeat, false),
+            (Filter::Nearest, Wrap::Clamp, false),
+            (Filter::Linear, Wrap::Repeat, false),
+            (Filter::Linear, Wrap::Clamp, false),
+            (Filter::Linear, Wrap::Repeat, true),
+            (Filter::Linear, Wrap::Clamp, true),
         ]
-        .map(|(f, w)| {
+        .map(|(f, w, smooth)| {
             let filter = if f == Filter::Linear { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest };
             let mode = if w == Wrap::Clamp { wgpu::AddressMode::ClampToEdge } else { wgpu::AddressMode::Repeat };
             gpu.device.create_sampler(&wgpu::SamplerDescriptor {
@@ -89,12 +125,17 @@ impl Textures {
                 address_mode_v: mode,
                 mag_filter: filter,
                 min_filter: filter,
+                mipmap_filter: if smooth { wgpu::MipmapFilterMode::Linear } else { wgpu::MipmapFilterMode::Nearest },
+                lod_max_clamp: if smooth { 32.0 } else { 0.0 },
+                anisotropy_clamp: if smooth { ANISOTROPY } else { 1 },
                 ..Default::default()
             })
         })
         .to_vec();
-        let white = filled(gpu, &layout, &samplers, (1, 1), &[255; 4]);
+        let one = Image { width: 1, height: 1, levels: 1, rgba: vec![255; 4] };
+        let white = filled(gpu, &layout, &samplers, &one);
         Textures {
+            smooth_far: false,
             layout,
             samplers,
             held: HashMap::new(),
@@ -103,7 +144,46 @@ impl Textures {
             copies: Vec::new(),
             previous: None,
             frame_no: 0,
+            pictures: HashMap::new(),
+            makers: None,
         }
+    }
+
+    /// Not the game's: models read their textures' smaller levels where
+    /// they are far or slanted. What was read without them goes.
+    pub(super) fn set_smooth_far(&mut self, on: bool) {
+        if std::mem::replace(&mut self.smooth_far, on) != on {
+            self.forget_files();
+        }
+    }
+
+    pub(super) fn smooth_far(&self) -> bool {
+        self.smooth_far
+    }
+
+    /// The sampler a model reads `key` with.
+    pub(super) fn model_sampler(&self, key: Option<&TexKey>, filter: Filter, wrap: Wrap) -> usize {
+        match key {
+            Some(TexKey::Ccs { .. }) if self.smooth_far && filter == Filter::Linear => smooth_sampler(wrap),
+            Some(key) if self.doubled(key).is_some() => smooth_sampler(wrap),
+            _ => sampler_index(filter, wrap),
+        }
+    }
+
+    /// How often the picture in `key`'s place is `key` doubled, 0 for a
+    /// mod's. It is read by a [`smooth_sampler`]. None without one.
+    pub(super) fn doubled(&self, key: &TexKey) -> Option<u32> {
+        let t = self.held.get(key)?;
+        self.picture(t)?;
+        Some(match t.stand.as_ref()? {
+            Stand::Picture(_) => 0,
+            Stand::Larger { doublings, .. } => *doublings,
+        })
+    }
+
+    /// The picture read in `t`'s place.
+    fn picture(&self, t: &GpuTex) -> Option<&GpuTex> {
+        self.pictures.get(t.stand.as_ref()?)?.as_ref()
     }
 
     /// The texture's bind group: its view, then its sampler.
@@ -116,6 +196,7 @@ impl Textures {
     /// unused for [`UPLOAD_KEEP`] frames.
     pub(super) fn take_uploads(&mut self, gpu: &Gpu, uploads: &[Upload]) -> HashMap<u32, TexKey> {
         self.frame_no += 1;
+        self.take_pictures(gpu);
         let now = self.frame_no;
         let mut named = HashMap::new();
         for u in uploads {
@@ -125,7 +206,7 @@ impl Textures {
             let (layout, samplers) = (&self.layout, &self.samplers);
             let held = self.held.entry(key.clone()).or_insert_with(|| {
                 let img = crate::assets::upload_image(u);
-                filled(gpu, layout, samplers, (img.width, img.height), &img.rgba)
+                filled(gpu, layout, samplers, &img)
             });
             held.last_used = now;
             named.insert(u.id, key);
@@ -152,7 +233,11 @@ impl Textures {
     /// so this has not come up in practice.
     pub(super) fn size(&mut self, gpu: &Gpu, assets: &mut Assets, key: &TexKey, texel_addressed: bool) -> Option<(u32, u32)> {
         if let Some(t) = self.held.get(key) {
-            return Some(if texel_addressed { t.stock_size } else { t.size() });
+            let (size, stock_size, stand) = (t.size(), t.stock_size, t.stand.clone());
+            if let Some(stand) = stand {
+                self.want(gpu, assets, key, stand);
+            }
+            return Some(if texel_addressed { stock_size } else { size });
         }
         if self.missing.contains(key) {
             return None;
@@ -160,23 +245,30 @@ impl Textures {
         let TexKey::Ccs { file, texture, clut } = key else { return None };
         let t0 = std::time::Instant::now();
         // DX addition, not upstream: an upscaled replacement from a
-        // texpack, if one is configured and has this texture.
+        // texpack, if one is configured and has this texture. Takes
+        // priority over a mod's own Stand below: a texpack is the
+        // player's own disc sharpened, not a third party's replacement.
         let upscaled = crate::texpack::load(file, *texture, *clut);
+        let has_upscaled = upscaled.is_some();
         let t1 = std::time::Instant::now();
         // A texel-addressed draw needs the disc's own size kept apart from
         // whichever image ends up bound, only when they would otherwise
         // differ (a texpack replacement is in play) — the common case,
         // a texel-addressed draw with no texpack replacement, costs no
         // second decode.
-        let stock_size =
-            if texel_addressed && upscaled.is_some() { assets.image(file, *texture, *clut).map(|i| (i.width, i.height)) } else { None };
-        let Some(img) = upscaled.or_else(|| assets.image(file, *texture, *clut)) else {
+        let stock_size = if texel_addressed && has_upscaled {
+            assets.image(file, *texture, *clut, self.smooth_far).map(|i| (i.width, i.height))
+        } else {
+            None
+        };
+        let Some(img) = upscaled.or_else(|| assets.image(file, *texture, *clut, self.smooth_far)) else {
             tracing::warn!("gs: no texture {texture} / clut {clut} in {file}");
             self.missing.insert(key.clone());
             return None;
         };
         let t2 = std::time::Instant::now();
-        let mut t = filled(gpu, &self.layout, &self.samplers, (img.width, img.height), &img.rgba);
+        let stand = if has_upscaled { None } else { assets.stand(file, *texture, *clut, &img) };
+        let mut t = GpuTex { stand: stand.clone(), ..filled(gpu, &self.layout, &self.samplers, &img) };
         let t3 = std::time::Instant::now();
         let total = (t3 - t0).as_secs_f64() * 1000.0;
         if total > 1.0 {
@@ -193,7 +285,59 @@ impl Textures {
         t.stock_size = stock_size.unwrap_or(size);
         let reported = if texel_addressed { t.stock_size } else { size };
         self.held.insert(key.clone(), t);
+        if let Some(stand) = stand {
+            self.want(gpu, assets, key, stand);
+        }
         Some(reported)
+    }
+
+    /// `stand` is drawn in the place of `key` this frame: asked for the first
+    /// time, and the game's own texture drawn until it is made, or waited
+    /// for.
+    fn want(&mut self, gpu: &Gpu, assets: &mut Assets, key: &TexKey, stand: Stand) {
+        if let Some(kept) = self.pictures.get_mut(&stand) {
+            if let Some(t) = kept {
+                t.last_used = self.frame_no;
+            }
+            return;
+        }
+        let TexKey::Ccs { file, texture, clut } = key else { return };
+        let Some(image) = assets.image(file, *texture, *clut, false) else { return };
+        let made = if assets.waits_for_pictures() {
+            pictures::made(&stand, &image).map(|image| self.pictured(gpu, &image))
+        } else {
+            self.makers.get_or_insert_with(Makers::new).ask(stand.clone(), image);
+            None
+        };
+        self.pictures.insert(stand, made);
+    }
+
+    fn pictured(&self, gpu: &Gpu, image: &Image) -> GpuTex {
+        GpuTex { last_used: self.frame_no, ..filled(gpu, &self.layout, &self.samplers, image) }
+    }
+
+    /// The pictures made since the last frame, as many as a frame has time
+    /// for; and of too many, those not drawn of late gone.
+    fn take_pictures(&mut self, gpu: &Gpu) {
+        let mut sent = 0;
+        while sent < A_FRAME
+            && let Some((stand, image)) = self.makers.as_ref().and_then(Makers::next)
+        {
+            sent += image.rgba.len() as u64 / 4;
+            let t = self.pictured(gpu, &image);
+            self.pictures.insert(stand, Some(t));
+        }
+        if self.pictures.values().flatten().map(GpuTex::texels).sum::<u64>() > PICTURES {
+            let now = self.frame_no;
+            self.pictures.retain(|_, t| t.as_ref().is_none_or(|t| now - t.last_used < PICTURE_KEEP));
+        }
+    }
+
+    /// Other pictures from here on, or none.
+    pub(super) fn forget_pictures(&mut self) {
+        self.pictures.clear();
+        self.makers = None;
+        self.forget_files();
     }
 
     /// What a draw binds: the texture through sampler `sampler`
@@ -202,7 +346,7 @@ impl Textures {
         let tex = key.and_then(|key| match key {
             TexKey::Copy(n) => self.copies.get(*n),
             TexKey::Previous => self.previous.as_ref(),
-            _ => self.held.get(key),
+            _ => self.held.get(key).map(|t| self.picture(t).filter(|_| sampler >= SMOOTH).unwrap_or(t)),
         });
         &tex.unwrap_or(&self.white).groups[sampler]
     }
@@ -244,9 +388,22 @@ impl Textures {
         (self.held.len() - uploads, uploads)
     }
 
+    /// How many pictures are kept.
+    pub(super) fn pictures(&self) -> usize {
+        self.pictures.values().flatten().count()
+    }
+
     /// Everything's bytes, the copies with it.
     pub(super) fn bytes(&self) -> u64 {
-        4 * self.held.values().chain(&self.copies).chain(&self.previous).map(GpuTex::texels).sum::<u64>()
+        let pictures = self.pictures.values().flatten();
+        4 * self
+            .held
+            .values()
+            .chain(&self.copies)
+            .chain(&self.previous)
+            .chain(pictures)
+            .map(GpuTex::texels)
+            .sum::<u64>()
     }
 }
 
@@ -274,20 +431,14 @@ fn texture_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// A texture of `rgba`.
-fn filled(
-    gpu: &Gpu,
-    layout: &wgpu::BindGroupLayout,
-    samplers: &[wgpu::Sampler],
-    (width, height): (u32, u32),
-    rgba: &[u8],
-) -> GpuTex {
+/// A texture of `image`, all its levels.
+fn filled(gpu: &Gpu, layout: &wgpu::BindGroupLayout, samplers: &[wgpu::Sampler], image: &Image) -> GpuTex {
     let texture = gpu.device.create_texture_with_data(
         &gpu.queue,
         &wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-            mip_level_count: 1,
+            size: wgpu::Extent3d { width: image.width, height: image.height, depth_or_array_layers: 1 },
+            mip_level_count: image.levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             // The art's own values: the GS does not linearise texels.
@@ -297,7 +448,7 @@ fn filled(
             texture_binding_view_dimension: None,
         },
         wgpu::util::TextureDataOrder::LayerMajor,
-        rgba,
+        &image.rgba,
     );
     bound(&gpu.device, layout, samplers, texture)
 }
@@ -346,5 +497,5 @@ fn bound(
         })
         .collect();
     let stock_size = (texture.width(), texture.height());
-    GpuTex { texture, groups, last_used: 0, stock_size }
+    GpuTex { texture, groups, last_used: 0, stock_size, stand: None }
 }

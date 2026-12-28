@@ -9,15 +9,17 @@
 //! generator's side, both derived so they keep one field order),
 //! little-endian: numbers as they are, `f32` as bits, text and slices a u32
 //! count first, `Option` a u8 tag, a struct field by field, an enum by its
-//! tag or name.
+//! tag or name. What a player reads can come out in a mod's words
+//! ([`crate::words`]).
 
 use std::any::Any;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::le::Le;
 use crate::tables::{GROUPS, NAMES};
 use crate::volume::{PerVolume, Volume};
+use crate::words::{self, Place, Room, Shown, Step, Words};
 use crate::{Error, Result, format_err};
 
 /// Where a group's file lives on a disc, under `PINEY/`.
@@ -52,11 +54,43 @@ pub struct Reader {
     buf: &'static [u8],
     at: usize,
     what: String,
+    /// The words the texts are said in, and where the next one is.
+    words: Option<Arc<dyn Words>>,
+    place: Place,
 }
 
 impl Reader {
     pub fn new(buf: &'static [u8], what: impl Into<String>) -> Reader {
-        Reader { buf, at: 0, what: what.into() }
+        Reader { buf, at: 0, what: what.into(), words: None, place: Place::default() }
+    }
+
+    /// The group `name`'s texts said in `words`.
+    pub fn in_words(mut self, name: &'static str, words: Option<Arc<dyn Words>>) -> Reader {
+        self.words = words;
+        self.place = Place(vec![Step::Name(name)]);
+        self
+    }
+
+    /// What `read` reads, one step on: `#[derive(Load)]` names each field.
+    pub fn under<T>(&mut self, step: Step, read: impl FnOnce(&mut Reader) -> T) -> T {
+        if self.words.is_none() {
+            return read(self);
+        }
+        self.place.0.push(step);
+        let value = read(self);
+        self.place.0.pop();
+        value
+    }
+
+    /// A marked field's value in the words in use.
+    pub fn say<T: Shown>(&mut self, value: T, room: Room) -> T {
+        if self.words.is_some() { value.said(self, room) } else { value }
+    }
+
+    /// The answer of the words in use to `text`; none to an empty one.
+    pub(crate) fn ask(&self, room: Room, text: &str) -> Option<String> {
+        let words = self.words.as_ref()?;
+        if text.trim().is_empty() { None } else { words.say(&self.place, room, text) }
     }
 
     fn take(&mut self, n: usize) -> Result<&'static [u8]> {
@@ -216,14 +250,14 @@ impl Load for &'static str {
 impl<T: Load + 'static> Load for &'static [T] {
     fn load(r: &mut Reader) -> Result<Self> {
         let n = r.count()?;
-        let v = (0..n).map(|_| T::load(r)).collect::<Result<Vec<T>>>()?;
+        let v = (0..n).map(|i| r.under(Step::Row(i), T::load)).collect::<Result<Vec<T>>>()?;
         Ok(Box::leak(v.into_boxed_slice()))
     }
 }
 
 impl<T: Load, const N: usize> Load for [T; N] {
     fn load(r: &mut Reader) -> Result<Self> {
-        let v = (0..N).map(|_| T::load(r)).collect::<Result<Vec<T>>>()?;
+        let v = (0..N).map(|i| r.under(Step::Row(i), T::load)).collect::<Result<Vec<T>>>()?;
         v.try_into().map_err(|v: Vec<T>| r.bad("array", v.len()))
     }
 }
@@ -289,7 +323,7 @@ pub trait Table: Load + Send + Sync + 'static {
                 match slot.values.get() {
                     Some(values) => values,
                     None => {
-                        let values = read::<Self>(v)?;
+                        let values = read::<Self>(v, words::of(v))?;
                         slot.values.get_or_init(|| values)
                     }
                 }
@@ -322,16 +356,27 @@ pub fn use_disc(v: Volume, disc: PathBuf) -> Result<()> {
     Ok(())
 }
 
-/// How a group is read for a volume, its values left in their slot.
-type Read = fn(Volume) -> Result<()>;
+/// How a group is read for a volume.
+struct Group {
+    #[cfg(test)]
+    id: usize,
+    /// Its values left in their slot.
+    keep: fn(Volume) -> Result<()>,
+    /// Its texts told to the words given, nothing kept.
+    tell: fn(Volume, Arc<dyn Words>) -> Result<()>,
+}
 
-/// A group's place and how it is read.
-const fn group<T: Table>() -> (usize, Read) {
-    (T::ID, |v| T::try_of(v).map(|_| ()))
+const fn group<T: Table>() -> Group {
+    Group {
+        #[cfg(test)]
+        id: T::ID,
+        keep: |v| T::try_of(v).map(|_| ()),
+        tell: |v, words| read::<T>(v, Some(words)).map(|_| ()),
+    }
 }
 
 /// Every group.
-static EVERY: [(usize, Read); GROUPS] = {
+static EVERY: [Group; GROUPS] = {
     use crate::tables::*;
     [
         group::<title::Title>(),
@@ -372,7 +417,13 @@ static EVERY: [(usize, Read); GROUPS] = {
 /// cannot be: what opens a disc calls this, so that no [`Table::of`] fails
 /// in the middle of the game.
 pub fn preload(v: Volume) -> Result<()> {
-    EVERY.iter().try_for_each(|(_, read)| read(v))
+    EVERY.iter().try_for_each(|g| (g.keep)(v))
+}
+
+/// Every text a player reads of volume `v`'s tables told to `words`, as the
+/// disc has them, whatever words are in use and whatever is read already.
+pub fn tell(v: Volume, words: &Arc<dyn Words>) -> Result<()> {
+    EVERY.iter().try_for_each(|g| (g.tell)(v, words.clone()))
 }
 
 /// The disc registered for volume `v` ([`use_disc`]), if any.
@@ -380,10 +431,32 @@ pub fn disc(v: Volume) -> Option<PathBuf> {
     DISCS.lock().unwrap()[v].clone()
 }
 
-/// Whether volume `v`'s tables can be had: its disc registered, or the
-/// tools' copy there.
+/// Where volume `v`'s tables are to be read: its registered disc, or the
+/// tools' copy while no disc is registered at all. A player has no such
+/// copy, so once a disc plays, a volume that is not beside it has no
+/// tables here either (worklog 766).
+fn source(v: Volume) -> Option<Source> {
+    let discs = DISCS.lock().unwrap();
+    match &discs[v] {
+        Some(disc) => Some(Source::Disc(disc.clone())),
+        None if discs.values().all(Option::is_none) => Some(Source::Work(work_tables(v))),
+        None => None,
+    }
+}
+
+/// See [`source`].
+enum Source {
+    Disc(PathBuf),
+    Work(PathBuf),
+}
+
+/// Whether volume `v`'s tables can be had ([`source`]).
 pub fn has_tables(v: Volume) -> bool {
-    DISCS.lock().unwrap()[v].is_some() || work_tables(v).is_dir()
+    match source(v) {
+        Some(Source::Disc(_)) => true,
+        Some(Source::Work(dir)) => dir.is_dir(),
+        None => false,
+    }
 }
 
 /// The repository's `work/` (this crate is `crates/piney-data`).
@@ -406,26 +479,31 @@ pub fn work_image(v: Volume) -> PathBuf {
 
 /// A group's file for a volume.
 fn bytes(v: Volume, name: &str) -> Result<Vec<u8>> {
-    let path = format!("{TABLES_DIR}/{name}.bin");
-    let disc = DISCS.lock().unwrap()[v].clone();
-    if let Some(d) = disc {
-        let read = crate::iso::Iso::open(&d).and_then(|mut iso| iso.read_path(&path));
-        return read.map_err(|e| Error::NotFound(format!("{} {path}: {e}", d.display())));
+    match source(v) {
+        Some(Source::Disc(d)) => {
+            let path = format!("{TABLES_DIR}/{name}.bin");
+            let read = crate::iso::Iso::open(&d).and_then(|mut iso| iso.read_path(&path));
+            read.map_err(|e| Error::NotFound(format!("{} {path}: {e}", d.display())))
+        }
+        Some(Source::Work(dir)) => {
+            let file = dir.join(format!("{name}.bin"));
+            std::fs::read(&file).map_err(|e| {
+                Error::NotFound(format!(
+                    "{}: {e}: {v}'s tables are made by `cargo run --release -p piney-gen -- gen` (the tools' and checks' copy) or by piney-build",
+                    file.display()
+                ))
+            })
+        }
+        None => Err(Error::NotFound(format!("{name}: {v}'s disc is not among those in use"))),
     }
-    let file = work_tables(v).join(format!("{name}.bin"));
-    std::fs::read(&file).map_err(|e| {
-        Error::NotFound(format!(
-            "{}: {e}: {v}'s tables are made by `cargo run --release -p piney-gen -- gen` (the tools' and checks' copy) or by piney-build",
-            file.display()
-        ))
-    })
 }
 
-/// Volume `v`'s values of group `T`, read from its file.
-fn read<T: Table>(v: Volume) -> Result<&'static T> {
+/// Volume `v`'s values of group `T`, read from its file, its texts in
+/// `words`.
+fn read<T: Table>(v: Volume, words: Option<Arc<dyn Words>>) -> Result<&'static T> {
     let name = NAMES[T::ID];
     let buf: &'static [u8] = Box::leak(bytes(v, name)?.into_boxed_slice());
-    let mut r = Reader::new(buf, format!("{v}'s {name}"));
+    let mut r = Reader::new(buf, format!("{v}'s {name}")).in_words(name, words);
     let value = T::load(&mut r)?;
     if !r.done() {
         return format_err(format!("{v}'s {name}: {} bytes left over", buf.len() - r.at));
@@ -480,7 +558,7 @@ mod tests {
     /// generated ones and the hand-written ones (setbl, read by piney-sound).
     #[test]
     fn each_group_has_its_own_id() {
-        let mut ids: Vec<usize> = EVERY.iter().map(|g| g.0).collect();
+        let mut ids: Vec<usize> = EVERY.iter().map(|g| g.id).collect();
         ids.sort_unstable();
         assert_eq!(ids, (0..GROUPS).collect::<Vec<_>>());
     }
@@ -530,17 +608,27 @@ mod tests {
 
     /// Every group's file in `work/data`, read by its type and written
     /// again, is the same bytes: `Load` and `Store` keep one field order.
+    /// So it is with its texts said again as they are.
     #[test]
     fn every_group_round_trips() {
+        struct Same;
+        impl Words for Same {
+            fn say(&self, _: &Place, _: Room, text: &str) -> Option<String> {
+                Some(text.into())
+            }
+        }
+
         let mut checked = 0;
         for v in Volume::PLAYED {
             for (id, name) in NAMES.iter().enumerate() {
                 let Ok(bytes) = std::fs::read(work_tables(v).join(format!("{name}.bin"))) else { continue };
                 let buf: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-                let mut r = Reader::new(buf, format!("{v}'s {name}"));
-                let again = crate::tables::reload(id, &mut r);
-                assert!(r.done(), "{v}'s {name}: {} bytes left over", buf.len() - r.at);
-                assert!(again == buf, "{v}'s {name}: {} bytes written again, {} read", again.len(), buf.len());
+                for words in [None, Some(Arc::new(Same) as Arc<dyn Words>)] {
+                    let mut r = Reader::new(buf, format!("{v}'s {name}")).in_words(name, words);
+                    let again = crate::tables::reload(id, &mut r);
+                    assert!(r.done(), "{v}'s {name}: {} bytes left over", buf.len() - r.at);
+                    assert!(again == buf, "{v}'s {name}: {} bytes written again, {} read", again.len(), buf.len());
+                }
                 checked += 1;
             }
         }

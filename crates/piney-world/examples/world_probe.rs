@@ -471,6 +471,7 @@ fn main() {
                     fog: None,
                     volume,
                     objects: Vec::new(),
+                    reach: 1.0,
                 };
                 let world = glam::Mat4::from_cols_array(&q.world.map(f32::from_bits));
                 let l = piney_world::chara::kite::light_matrix(&group, world, false);
@@ -516,7 +517,12 @@ fn main() {
             // ccCalcTagPosChar with world_screen M, the character at P and
             // offset O (x and y 0x7fffffff when ccCalcTagPos left them).
             Req::Tagpos(m, [px, py, pz], [ox, oy, oz], mode) => {
-                let got = piney_world::chara::char::calc_tag_pos(&m, [px, py, pz, ee::ONE], [ox, oy, oz, 0], mode);
+                let got = piney_world::chara::char::calc_tag_pos(
+                    piney_world::camera::Sight::new(&m),
+                    [px, py, pz, ee::ONE],
+                    [ox, oy, oz, 0],
+                    mode,
+                );
                 let (r, x, y) = got.map_or((0, 0x7fff_ffff, 0x7fff_ffff), |(x, y, r)| (r, x, y));
                 println!("[{r}, {x}, {y}]");
             }
@@ -638,7 +644,7 @@ fn props_command(req: PropsReq, archive: &Arc<Archive>, volume: piney_data::volu
             if let Some(cmnd) = cmnd {
                 g.influence(cmnd);
             }
-            let f = g.step(volume, [px, py, pz, ee::ONE], [cx, cy, cz, ee::ONE], deg1, eye);
+            let f = g.step(volume, [px, py, pz, ee::ONE], [cx, cy, cz, ee::ONE], deg1, eye, 1.0);
             let (bt, rt) = g.times();
             println!(
                 concat!(

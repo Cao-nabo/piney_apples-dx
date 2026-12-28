@@ -73,6 +73,10 @@ pub struct Carry {
     /// hooks as it is left ([`crate::rules`]).
     #[serde(default)]
     pub rule_room: Option<crate::rules::Room>,
+    /// Not the game's: the place the player last could act in, for the
+    /// rules' `Arrived` hook; None from leaving The World on.
+    #[serde(default)]
+    pub rule_place: Option<piney_rules::hook::Place>,
     /// Not the game's (port addition): every kill's XP this visit, see
     /// [`piney_battle::rules::exp::RunExp`]. Lives here rather than on
     /// [`crate::combat::Combat`] because `Combat` is rebuilt on every room
@@ -248,6 +252,7 @@ impl Carry {
             camera: CameraStatics::default(),
             entry_list: EntryList::default(),
             rule_room: None,
+            rule_place: None,
             run_exp: Default::default(),
         }
     }

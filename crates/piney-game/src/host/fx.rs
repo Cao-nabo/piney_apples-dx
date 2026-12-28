@@ -237,7 +237,7 @@ impl FxTasks for AreaFx {
             };
             let t = piney_data::tables::stfroll::of(volume);
             let mut asks = Vec::new();
-            let roll = piney_effect::stfroll::StfRoll::new(t, &*file, &mut asks);
+            let roll = piney_effect::stfroll::StfRoll::new(volume, t, &*file, &mut asks);
             let fonts = piney_desktop::assets::read_fonts(volume, &self.archive).ok();
             let mut e =
                 Ending { roll, file, fonts, names, logos: Default::default(), draws: Vec::new(), asks: Vec::new() };
@@ -766,7 +766,8 @@ fn start(fx: &mut Effects, h: &mut BattleHost, members: &[(i32, usize)], s: &Sho
         Show::Enemy(_, enemy::motion::Call::EffDust { pos, n, size, life, smoke }) => {
             fx.enemy_dust(h, *pos, Dust { n: *n, s: *size, life: *life, t: i32::from(*smoke) });
         }
-        Show::Exp(g) if g.in_party => {
+        // The game always gives the party some.
+        Show::Exp(g) if g.in_party && g.exp > 0 => {
             if let Some(&(_, m)) = members.iter().find(|m| m.0 == g.id) {
                 if g.bonus {
                     // The portal-clear bonus (port addition, not in the

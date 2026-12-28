@@ -8,7 +8,7 @@ starting with .hack//Infection. One file per entry under
 Code says what; the worklog says *how we found out* and *why it is that way*.
 The [reference](docs/README.md) says what is true now.
 
-753 entries: audio 58, battle 201, build 79, content 9, decomp 48, disc 10, engine 81, format 20, iop 4, render 159, save 37, script 75, test 327, tooling 93, ui 159, video 21, volumes 160, world 225. 222 entries still have open questions - [listed below](#still-open).
+788 entries: audio 62, battle 207, build 81, content 13, decomp 48, disc 10, engine 93, format 22, iop 4, render 173, save 38, script 79, test 331, tooling 102, ui 171, video 21, volumes 168, world 233. 228 entries still have open questions - [listed below](#still-open).
 
 | # | Entry | Date | Area |
 | ---: | --- | --- | --- |
@@ -765,22 +765,63 @@ The [reference](docs/README.md) says what is true now.
 | 751 | [Japan's Vol. 2 is played: its story, its saves and the launcher](worklog/0751-japan-s-vol-2-is-played-its-story-its-saves-and-the-launcher.md) | 2026-12-24 | volumes, save, build |
 | 752 | [The upgrade indicator - what it compares, and why by price](worklog/0752-the-upgrade-indicator-what-it-compares-and-why-by-price.md) - *corrected by [753](worklog/0753-the-upgrade-hints-as-a-rule-on-a-hook-any-rule-may-use.md)* | 2026-12-25 | ui |
 | 753 | [The upgrade hints as a rule, on a hook any rule may use](worklog/0753-the-upgrade-hints-as-a-rule-on-a-hook-any-rule-may-use.md) | 2026-12-25 | ui, engine |
+| 754 | [Japan's Vol. 3: its tables, and its program's own rules](worklog/0754-japan-s-vol-3-its-tables-and-its-program-s-own-rules.md) | 2026-12-25 | volumes, content, engine |
+| 755 | [The crisis, the world after the ending, and what else America's discs did that the port did not](worklog/0755-the-crisis-the-world-after-the-ending-and-what-else-america.md) | 2026-12-25 | world, volumes, script |
+| 756 | [Japan's Vol. 3 is played: its saves and the launcher](worklog/0756-japan-s-vol-3-is-played-its-saves-and-the-launcher.md) | 2026-12-25 | volumes, save, build |
+| 757 | [Tsukasa, Subaru and Sora can join on Quarantine](worklog/0757-tsukasa-subaru-and-sora-can-join-on-quarantine.md) | 2026-12-25 | battle, volumes, ui |
+| 758 | [Japan's Vol. 4 is played, and all eight discs with it](worklog/0758-japan-s-vol-4-is-played-and-all-eight-discs-with-it.md) | 2026-12-25 | volumes, content, test |
+| 759 | [Every scene's effects, on every disc, against its own code](worklog/0759-every-scene-s-effects-on-every-disc-against-its-own-code.md) | 2026-12-25 | render, volumes, test |
+| 760 | [The Japanese port's questions that later work had answered](worklog/0760-the-japanese-port-s-questions-that-later-work-had-answered.md) | 2026-12-25 | volumes, script, battle |
+| 761 | [Rules can have options: a switch, a number within limits, a named choice](worklog/0761-rules-can-have-options-a-switch-a-number-within-limits-a.md) | 2026-12-25 | ui, engine |
+| 762 | [The shadow volumes cost two fifths less: each vertex worked out once, and no render graph to build](worklog/0762-the-shadow-volumes-cost-two-fifths-less-each-vertex-worked.md) | 2026-12-25 | render, engine |
+| 763 | [the portals shown as a hook and an action](worklog/0763-the-portals-shown-as-a-hook-and-an-action.md) - *corrected by [765](worklog/0765-every-map-asks-the-rules-what-it-leaves-out-in-ordinary.md)* | 2026-12-26 | ui |
+| 764 | [The picture can be wide: the game's 512 columns in the middle of a wider frame](worklog/0764-the-picture-can-be-wide-the-game-s-512-columns-in-the.md) | 2026-12-25 | render, ui |
+| 765 | [Every map asks the rules what it leaves out, in ordinary areas too](worklog/0765-every-map-asks-the-rules-what-it-leaves-out-in-ordinary.md) | 2026-12-25 | ui, engine |
+| 766 | [The Japanese volumes start without an American disc: a disc in use is all there is](worklog/0766-the-japanese-volumes-start-without-an-american-disc-a-disc.md) | 2026-12-25 | audio, build, volumes |
+| 767 | [the draw distance passed in, not a static](worklog/0767-the-draw-distance-passed-in-not-a-static.md) - *corrected by [768](worklog/0768-a-draw-distance-that-only-draws.md)* | 2026-12-26 | render, engine |
+| 768 | [a draw distance that only draws](worklog/0768-a-draw-distance-that-only-draws.md) - *corrected by [769](worklog/0769-the-draw-distance-to-300-stopped-portals-and-boxes-drawn-too.md)* | 2026-12-25 | render, engine, world |
+| 769 | [the draw distance to 300 %, stopped portals and boxes drawn too](worklog/0769-the-draw-distance-to-300-stopped-portals-and-boxes-drawn-too.md) | 2026-12-25 | render, engine, world |
+| 770 | [A picture drawn larger than its window is averaged down](worklog/0770-a-picture-drawn-larger-than-its-window-is-averaged-down.md) | 2026-12-25 | render, engine, format |
+| 771 | [Smooth far textures, from the smaller copies the game never reads](worklog/0771-smooth-far-textures-from-the-smaller-copies-the-game-never.md) | 2026-12-26 | render, format, tooling |
+| 772 | [Fairy's Orb on arrival: a rule on the Arrived hook](worklog/0772-fairy-s-orb-on-arrival-a-rule-on-the-arrived-hook.md) | 2026-12-26 | ui, world, test |
+| 773 | [Infection limit: a rule on the InfectionMoved hook](worklog/0773-infection-limit-a-rule-on-the-infectionmoved-hook.md) | 2026-12-26 | battle, world, test |
+| 774 | [Mods: a player's own rules, scripts in Lua or Rhai](worklog/0774-mods-a-player-s-own-rules-scripts-in-lua-or-rhai.md) | 2026-12-26 | engine, script, tooling, ui |
+| 775 | [Texture packs: a mod's own pictures in place of the game's](worklog/0775-texture-packs-a-mod-s-own-pictures-in-place-of-the-game-s.md) | 2026-12-26 | render, tooling, content |
+| 776 | [Sharper textures: the game's own enlarged as they are drawn](worklog/0776-sharper-textures-the-game-s-own-enlarged-as-they-are-drawn.md) | 2026-12-26 | render |
+| 777 | [A texture pack for PCSX2 becomes a mod, each picture known by its looks](worklog/0777-a-texture-pack-for-pcsx2-becomes-a-mod-each-picture-known.md) - *corrected by [788](worklog/0788-a-published-pcsx2-pack-and-what-it-showed-the-converter.md)* | 2026-12-26 | render, ui, tooling |
+| 778 | [Experience as a rule hook, and rules that are cheats (GH 96)](worklog/0778-experience-as-a-rule-hook-and-rules-that-are-cheats-gh-96.md) | 2026-12-26 | battle, ui, tooling |
+| 779 | [The action button as a rule hook: attacks without a press for each (GH 91)](worklog/0779-the-action-button-as-a-rule-hook-attacks-without-a-press.md) | 2026-12-26 | battle, world, tooling |
+| 780 | [Walls as a rule hook: walking through them (#96)](worklog/0780-walls-as-a-rule-hook-walking-through-them-96.md) | 2026-12-26 | world, battle, engine |
+| 781 | [Kite's outfit as a rule: a look that recolours any picture (#104)](worklog/0781-kite-s-outfit-as-a-rule-a-look-that-recolours-any-picture.md) | 2026-12-26 | render, ui, content |
+| 782 | [Cleared areas shown at the gate, and what happens in play as hooks (#95)](worklog/0782-cleared-areas-shown-at-the-gate-and-what-happens-in-play-as.md) | 2026-12-26 | engine, ui, world |
+| 783 | [Rounder characters in Modern, curved from the models' own normals](worklog/0783-rounder-characters-in-modern-curved-from-the-models-own.md) | 2026-12-26 | render |
+| 784 | [The device's sound callback without a lock: the mixer rendered ahead on a thread of its own](worklog/0784-the-device-s-sound-callback-without-a-lock-the-mixer.md) | 2026-12-26 | audio |
+| 785 | [The sound made two ways: a modern backend that hears the SPU2's voices clearer](worklog/0785-the-sound-made-two-ways-a-modern-backend-that-hears-the.md) | 2026-12-26 | audio, engine |
+| 786 | [Sounds in a mod: music and voices of its own in the game's place](worklog/0786-sounds-in-a-mod-music-and-voices-of-its-own-in-the-game-s.md) | 2026-12-26 | audio, tooling |
+| 787 | [Text in a mod: the game's words in a player's own](worklog/0787-text-in-a-mod-the-game-s-words-in-a-player-s-own.md) | 2026-12-26 | script, ui, tooling |
+| 788 | [A published PCSX2 pack, and what it showed the converter](worklog/0788-a-published-pcsx2-pack-and-what-it-showed-the-converter.md) | 2026-12-26 | render, tooling |
 
 ## Still open
 
+- [788. A published PCSX2 pack, and what it showed the converter](worklog/0788-a-published-pcsx2-pack-and-what-it-showed-the-converter.md) - how such a pack runs on a real graphics card: textures of up to 2048 x 2048 were only drawn on the CPU's driver
+- [787. Text in a mod: the game's words in a player's own](worklog/0787-text-in-a-mod-the-game-s-words-in-a-player-s-own.md) - how a whole translation reads in play: which lines are too long for their windows is not told, and accents and other...
+- [785. The sound made two ways: a modern backend that hears the SPU2's voices clearer](worklog/0785-the-sound-made-two-ways-a-modern-backend-that-hears-the.md) - whether players like it better: it was measured, and nobody has listened to it yet
+- [784. The device's sound callback without a lock: the mixer rendered ahead on a thread of its own](worklog/0784-the-device-s-sound-callback-without-a-lock-the-mixer.md) - how it fares on Windows, whose sound (WASAPI) has periods of its own: only PipeWire was measured
+- [783. Rounder characters in Modern, curved from the models' own normals](worklog/0783-rounder-characters-in-modern-curved-from-the-models-own.md) - what the extra vertices cost a real graphics card; only the CPU's driver has drawn them
+- [776. Sharper textures: the game's own enlarged as they are drawn](worklog/0776-sharper-textures-the-game-s-own-enlarged-as-they-are-drawn.md) - how it looks in motion on a real card, where the pictures come in one by one over the first seconds of a place; it was...
+- [775. Texture packs: a mod's own pictures in place of the game's](worklog/0775-texture-packs-a-mod-s-own-pictures-in-place-of-the-game-s.md) - what a pack of large pictures costs a real graphics card, in time and in memory; the pictures here were drawn on Mesa's...
+- [771. Smooth far textures, from the smaller copies the game never reads](worklog/0771-smooth-far-textures-from-the-smaller-copies-the-game-never.md) - what reading up to 16 times along a slant costs a real graphics card; all of this was drawn on Mesa's CPU driver.
+- [770. A picture drawn larger than its window is averaged down](worklog/0770-a-picture-drawn-larger-than-its-window-is-averaged-down.md) - whether an event's scene draws a texture with smaller levels past 23,170 units, where the GS would read them and the...
+- [769. the draw distance to 300 %, stopped portals and boxes drawn too](worklog/0769-the-draw-distance-to-300-stopped-portals-and-boxes-drawn-too.md) - what 300 % costs a real graphics card, and Classic on a slow machine such as a Steam Deck
+- [764. The picture can be wide: the game's 512 columns in the middle of a wider frame](worklog/0764-the-picture-can-be-wide-the-game-s-512-columns-in-the.md) - how it looks and what it costs on a real graphics card; every picture here is Mesa's CPU driver's.
+- [763. the portals shown as a hook and an action](worklog/0763-the-portals-shown-as-a-hook-and-an-action.md) - the reviewer's read of the hook's name and the view's shape; the playtest on the fork's develop (the passive version...
+- [758. Japan's Vol. 4 is played, and all eight discs with it](worklog/0758-japan-s-vol-4-is-played-and-all-eight-discs-with-it.md) - which voice lines of EVVOL4S.BIN no message plays, and what they were for (one is at 0x1371000)
 - [752. The upgrade indicator - what it compares, and why by price](worklog/0752-the-upgrade-indicator-what-it-compares-and-why-by-price.md) - how the ordering reads in play on the rare trade-off pieces; whether the upper brackets' wider colouring (the...
-- [745. The remaining tools and harnesses run on Japan's Vol. 1](worklog/0745-the-remaining-tools-and-harnesses-run-on-japan-s-vol-1.md) - the staff roll's layout on Vol.
-- [730. How the enemies of Japanese Vol. 1 decide, move and strike](worklog/0730-how-the-enemies-of-japanese-vol-1-decide-move-and-strike.md) - how they are made on Vol.
-- [728. The effects and first spells of Japanese Vol. 1, by its own rules](worklog/0728-the-effects-and-first-spells-of-japanese-vol-1-by-its-own.md) (3 questions) - the elements of the spells of levels 3 and 4 on Vol.
 - [726. The party of Japanese Vol. 1 thinks and fights by its own rules](worklog/0726-the-party-of-japanese-vol-1-thinks-and-fights-by-its-own.md) - the enemies of Vol.
-- [725. Kite and the town's other players on Japanese Vol. 1](worklog/0725-kite-and-the-town-s-other-players-on-japanese-vol-1.md) - how the party's AI behaves on Vol.
-- [724. Japanese Vol. 1's event scripts by its own rules](worklog/0724-japanese-vol-1-s-event-scripts-by-its-own-rules.md) (2 questions) - How Kite's own walk, collision and camera differ on Vol.
-- [722. Japanese Vol. 1 boots into its first town](worklog/0722-japanese-vol-1-boots-into-its-first-town.md) (3 questions) - the 27 instructions of Vol.
 - [721. Japanese Vol. 1's tables, from its own disc alone](worklog/0721-japanese-vol-1-s-tables-from-its-own-disc-alone.md) (2 questions) - which of Vol.
-- [720. A disc is a game, a region and a revision of the engine](worklog/0720-a-disc-is-a-game-a-region-and-a-revision-of-the-engine.md) - which of the rules behind later() Japanese Vol.
-- [719. The Japanese discs against American Infection: the oldest engine and the nearest](worklog/0719-the-japanese-discs-against-american-infection-the-oldest.md) (2 questions) - where Japanese Vol.
+- [719. The Japanese discs against American Infection: the oldest engine and the nearest](worklog/0719-the-japanese-discs-against-american-infection-the-oldest.md) - how many of Vol.
 - [716. Modern, a second renderer with the meshes kept on the graphics card](worklog/0716-modern-a-second-renderer-with-the-meshes-kept-on-the.md) (2 questions) - what a frame costs a real graphics card: every time here is the CPU's
-- [715. What is on the four discs and never shown](worklog/0715-what-is-on-the-four-discs-and-never-shown.md) (3 questions) - which voice lines no message plays
+- [715. What is on the four discs and never shown](worklog/0715-what-is-on-the-four-discs-and-never-shown.md) (2 questions) - which voice lines no message plays
 - [711. The licences of everything built in, shown in the launcher and shipped with it](worklog/0711-the-licences-of-everything-built-in-shown-in-the-launcher.md) - whether the Windows step of release.yml writes the file as it should: it runs for the first time with the next release.
 - [708. Where a frame's time goes: the PS2's float addition, the shadows and the vertices](worklog/0708-where-a-frame-s-time-goes-the-ps2-s-float-addition-the.md) - what the GPU itself takes a frame, and what NVIDIA's or AMD's driver adds to the encode: both need a run on a real one
 - [681. Asset names as handles, slice 1: the executables' CCS names as constants, the per-frame lookups resolved once](worklog/0681-asset-names-as-handles-slice-1-the-executables-ccs-names-as.md) (2 questions) - where each of the 137 port-only names comes from: built at run time, a pattern, a substring, or disc data
@@ -982,11 +1023,11 @@ The [reference](docs/README.md) says what is true now.
 - [292. Key items were never used: the Key Items menu's use call, and the epitaphs' pages](worklog/0292-key-items-were-never-used-the-key-items-menu-s-use-call-and.md) (2 questions) - The Ryu Books (273-280): ccStartThread(ccThBook, 35, 0x1000) and the steps after it (BookStart, CloseChat, WaitBook)...
 - [291. Open questions after the triage: the later volumes](worklog/0291-open-questions-after-the-triage-the-later-volumes.md) (14 questions) - (volumes) #198, #218, #220: the functions voldiff marks changed (296 on Mutation, 561 on Outbreak, 565 on Quarantine...
 - [290. Open questions after the triage: the save](worklog/0290-open-questions-after-the-triage-the-save.md) (7 questions) - #246: what each eventStatus index counts; it belongs to the scripts that use it.
-- [289. Open questions after the triage: sound, voices and movies](worklog/0289-open-questions-after-the-triage-sound-voices-and-movies.md) (35 questions) - (volumes) #203: Outbreak's and Quarantine's ccVoiceRequest cases; #227 leaves their spcVoiceData to be checked.
+- [289. Open questions after the triage: sound, voices and movies](worklog/0289-open-questions-after-the-triage-sound-voices-and-movies.md) (32 questions) - (volumes) #203: Outbreak's and Quarantine's ccVoiceRequest cases; #227 leaves their spcVoiceData to be checked.
 - [288. Open questions after the triage: menus, the desktop and the text](worklog/0288-open-questions-after-the-triage-menus-the-desktop-and-the.md) (49 questions) - (volumes) #94: the later volumes' staff rolls (stfroll2-4) are not tried; GAPS.md lists Quarantine's staff roll as its...
 - [287. Open questions after the triage: the event scripts and their hosts](worklog/0287-open-questions-after-the-triage-the-event-scripts-and-their.md) (23 questions) - #11: which story areas Infection itself can reach; derivable from the scripts' gate_add (docs/engine/events.md, ops 89...
 - [286. Open questions after the triage: battle](worklog/0286-open-questions-after-the-triage-battle.md) (50 questions) - (volumes) #21: whether ccRegisterDifficultyEnemy matches on the other volumes; read on all four (#275), never run in...
 - [285. Open questions after the triage: towns, fields and dungeons](worklog/0285-open-questions-after-the-triage-towns-fields-and-dungeons.md) (53 questions) - (volumes) #206: where Mutation's and Outbreak's idolItemList44 is; neither candidate reads like Infection's.
-- [284. Open questions after the triage: the effects and the streams' effect tasks](worklog/0284-open-questions-after-the-triage-the-effects-and-the-streams.md) (51 questions) - (volumes) #280, #281: Outbreak's and Quarantine's sqrt.s in the distance fade and their one-ulp float differences...
+- [284. Open questions after the triage: the effects and the streams' effect tasks](worklog/0284-open-questions-after-the-triage-the-effects-and-the-streams.md) (50 questions) - (volumes) #280, #281: Outbreak's and Quarantine's sqrt.s in the distance fade and their one-ulp float differences...
 - [283. Open questions after the triage: the draw path](worklog/0283-open-questions-after-the-triage-the-draw-path.md) (56 questions) - #17: the DMA order of the matrix, material and model packets (docs/engine/render.md Unknown).
 - [282. Open questions after the triage: the disc, the formats, the engine core and the tools](worklog/0282-open-questions-after-the-triage-the-disc-the-formats-the.md) (43 questions) - #4: the EE encodings the game never uses (the debug and performance-counter moves, rsqrt.s, max.s/min.s, vrnext/vrget...

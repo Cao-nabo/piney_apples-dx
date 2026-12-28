@@ -13,7 +13,7 @@ use piney_battle::enemy::entry;
 use piney_battle::event::Event;
 use piney_battle::geom::{self, F as BF, M4, MINUS_ONE};
 use piney_battle::param::cond;
-use piney_battle::party::collide::Mover;
+use piney_battle::party::collide::{self, Mover};
 use piney_battle::party::fellow::{self, FellowWorld};
 use piney_battle::party::kite::{self, KiteWorld, MapBounds};
 use piney_battle::party::navi::{Navi, NaviWorld};
@@ -29,9 +29,12 @@ use piney_battle::tables::Tables;
 use piney_battle::world::{AnmSlot, CharHit, Note, World};
 use piney_battle::{Char as BChar, enemy};
 use piney_data::cc::FadeBox;
+use piney_data::save::SaveData;
+use piney_rules::hook::{Map, WallMet};
+use piney_rules::{Action, Hook, HookKind};
 
 use crate::camera::{CamPad, Camera};
-use crate::chara::char::CharFade;
+use crate::chara::char::Faded;
 use crate::combat::cast::Cast;
 use crate::combat::spc::{self, SpcRec};
 use crate::ee::{self, F, ONE, V4};
@@ -230,6 +233,9 @@ pub struct Stage<'a> {
     pub parody: bool,
     /// `ccChar::Draw` shows the condition's tint ([`super::Tasks::tint`]).
     pub tint: bool,
+    /// The player's rules, asked where a wall is in Kite's way; None where
+    /// he does not walk.
+    pub rules: Option<&'a mut piney_rules::Book>,
 }
 
 /// What a Root Town gives the party's navigation: its landmarks with their
@@ -344,6 +350,11 @@ impl Stage<'_> {
         kite::p2w_pos(&self.bounds, self.player, pos).0
     }
 
+    /// The copy of `pos` nearest Kite, where the map wraps.
+    pub(super) fn nearest(&self, pos: V4) -> V4 {
+        self.p2w_of(self.w2p_of(pos))
+    }
+
     /// `ccCheckCameraDeg(pos, deg)` (main 0x001da710): `pos` within `deg`
     /// either side of the line from the active camera's eye to its target,
     /// on the ground, all three through `W2PPos`.
@@ -355,17 +366,10 @@ impl Stage<'_> {
     /// `ccGetCameraTransparency(pos, width, height, far, len, &hide)`
     /// (main 0x001da8b0) with the active camera, both points through
     /// `ccTransPosW2P`.
-    pub fn transparency(&self, pos: V4, width: F, height: F, far: F, len: F, hide: &mut bool) -> F {
+    pub fn transparency(&self, pos: V4, b: FadeBox, hide: &mut bool) -> F {
         let cam = self.camera.list.active();
         let (p, c) = (self.w2p_of(pos), self.w2p_of(cam.pos));
-        geom::camera_transparency(
-            self.camera.list.volume(),
-            p,
-            c,
-            cam.deg[1],
-            FadeBox { width, height, far, fade: len },
-            hide,
-        )
+        geom::camera_transparency(self.camera.list.volume(), p, c, cam.deg[1], b, hide)
     }
 
     /// What `ccChar::Draw`'s fade reads of the camera now: the active one's
@@ -381,18 +385,20 @@ impl Stage<'_> {
             eye: a.kind == crate::camera::kind::EYE,
             bounds: [b.min[0], b.min[1], b.max[0], b.max[1]],
             town: self.area == 0,
+            reach: self.camera.list.reach(),
             volume: self.camera.list.volume(),
         }
     }
 
-    /// `ccChar::Draw()`'s test for a party character at `pos` (the area's
-    /// fade: 7000 over 600 outside a town): its transparency and whether it
+    /// `ccChar::Draw()`'s test for a party character, a statue or a food at
+    /// `pos` (the area's fade: 7000 over 600 outside a town): its transparency and whether it
     /// is drawn (under 0.05 not, unless the camera's nearness faded it).
-    pub fn char_draw(&self, pos: V4, width: F, height: F, set_transparency: F, trans_dist: bool) -> CharFade {
+    pub fn char_draw(&self, pos: V4, width: F, height: F, set_transparency: F, trans_dist: bool) -> Faded {
         let whole = !trans_dist || self.camera.list.active().kind == crate::camera::kind::EYE;
-        let (far, len) = if self.area == 0 { (0x457a_0000, 0x43c8_0000) } else { (0x45da_c000, 0x4416_0000) };
-        CharFade::by_camera(self.camera.list.volume(), set_transparency, whole, |hide| {
-            self.transparency(pos, width, height, far, len, hide)
+        let (far, fade) = if self.area == 0 { (0x457a_0000, 0x43c8_0000) } else { (0x45da_c000, 0x4416_0000) };
+        let (b, cams) = (FadeBox { width, height, far, fade }, &self.camera.list);
+        Faded::by_camera(cams.volume(), set_transparency, whole, [b, b.scaled(cams.reach())], |b, hide| {
+            self.transparency(pos, b, hide)
         })
     }
 
@@ -454,8 +460,14 @@ impl World for Stage<'_> {
         self.check_camera_deg(pos, deg)
     }
     fn camera_transparency(&mut self, pos: V4, width: BF, height: BF, far: BF, len: BF) -> BF {
-        let mut hide = false;
-        self.transparency(pos, width, height, far, len, &mut hide)
+        // Not the game's: its callers draw with it and no more, so the port's
+        // draw distance moves the far end out.
+        let b = FadeBox { width, height, far, fade: len }.scaled(self.camera.list.reach());
+        self.transparency(pos, b, &mut false)
+    }
+    fn drawn_afar(&mut self, dist: BF) -> bool {
+        let dist = f32::from_bits(dist);
+        dist > 7000.0 && dist <= 7000.0 * self.camera.list.reach()
     }
     fn enemy_ccs(&mut self, who: usize, row: i32) {
         self.cast.enemy_ccs(who, row);
@@ -535,7 +547,7 @@ impl FellowWorld for Stage<'_> {
     /// happens with the field's).
     fn draw(&mut self, who: usize) -> bool {
         let Some(a) = self.cast.get(who) else { return false };
-        let drawn = self.char_draw(a.ch.pos, a.ch.width, a.ch.height, ONE, a.trans_dist).drawn;
+        let drawn = self.char_draw(a.ch.pos, a.ch.width, a.ch.height, ONE, a.trans_dist).game.drawn;
         // ccChar::Draw's blend: the affect's tint (a flash counts down).
         if let Some(a) = self.cast.get_mut(who) {
             a.ch.blend = a.ch.affect.blend();
@@ -716,6 +728,46 @@ impl Runtime for Stage<'_> {
     }
 }
 
+/// Kite as `HitCheck` reads him.
+fn mover(me: usize, ch: &BChar, now_speed: BF, manual: bool) -> Mover {
+    Mover {
+        who: me,
+        pos: ch.pos,
+        width: ch.base().width,
+        now_speed,
+        run: ch.spc_char.flags & spc::flag::RUN != 0,
+        away: ch.spc_char.act_num == kite::act::HELD,
+        dead: ch.cond[cond::DEAD],
+        manual,
+    }
+}
+
+/// Not the game's: the ground and the bodies without the walls, for a step a
+/// rule lets through them.
+struct NoWalls<'a, W>(&'a mut W);
+
+impl<W: collide::Bodies> collide::Bodies for NoWalls<'_, W> {
+    fn land(&mut self, pos: V4, mask: u32) -> F {
+        self.0.land(pos, mask)
+    }
+    /// The check asks for walls alone.
+    fn line(&mut self, _: V4, _: V4, _: u32, _: i32) -> F {
+        MINUS_ONE
+    }
+    fn collide(&mut self, who: usize, hit: &mut CharHit) -> i32 {
+        let walls = std::mem::take(&mut hit.mask2);
+        let r = self.0.collide(who, hit);
+        hit.mask2 = walls;
+        r
+    }
+    fn hit_char_type(&mut self) -> u32 {
+        self.0.hit_char_type()
+    }
+    fn hit_switch(&mut self, who: usize, hit: &mut CharHit, on: bool) {
+        self.0.hit_switch(who, hit, on);
+    }
+}
+
 impl KiteWorld for Stage<'_> {
     fn out(&mut self, o: kite::Out) {
         let me = self.kite.unwrap_or(0);
@@ -789,17 +841,53 @@ impl KiteWorld for Stage<'_> {
         manual: bool,
         move_pos: &mut V4,
     ) -> i32 {
-        let mover = Mover {
-            who: me,
-            pos: ch.pos,
-            width: ch.base().width,
-            now_speed,
-            run: ch.spc_char.flags & spc::flag::RUN != 0,
-            away: ch.spc_char.act_num == kite::act::HELD,
-            dead: ch.cond[cond::DEAD],
-            manual,
+        mover(me, ch, now_speed, manual).check(self, self.t.volume, hit, move_pos)
+    }
+    fn through_walls(
+        &mut self,
+        save: &mut SaveData,
+        me: usize,
+        ch: &BChar,
+        hit: &mut CharHit,
+        walk: kite::Walk,
+        move_pos: &mut V4,
+    ) -> Option<i32> {
+        if !self.rules.as_ref()?.listening(HookKind::WallMet) {
+            return None;
+        }
+        let (volume, area) = (self.t.volume, self.area);
+        // What the game's own check found, put back unless he passes.
+        let found = (self.hits.results.clone(), self.hits.num, self.hits.nearest, self.hits.char_type);
+        let (mut body, mut free) = (*hit, walk.move_pos);
+        let touched =
+            mover(me, ch, walk.now_speed, walk.manual).check(&mut NoWalls(self), volume, &mut body, &mut free);
+        let end = |mv: V4| [0, 1].map(|k| ee::f(ee::add(ch.pos[k], mv[k])) as i32);
+        let met = WallMet {
+            on: match area {
+                0 => Map::Town,
+                2 => Map::Dungeon,
+                _ => Map::Field,
+            },
+            from: end(ee::VF0),
+            to: end(free),
+            instead: end(*move_pos),
+            in_battle: walk.in_battle,
         };
-        mover.check(self, self.t.volume, hit, move_pos)
+        let mut passes = false;
+        if free[..2] != move_pos[..2] {
+            for a in self.rules.as_deref_mut()?.hook(volume, &Hook::WallMet(met), save) {
+                match a {
+                    Action::Pass => passes = true,
+                    a => tracing::warn!("{a:?} is not taken at WallMet"),
+                }
+            }
+        }
+        if !passes {
+            (self.hits.results, self.hits.num, self.hits.nearest, self.hits.char_type) = found;
+            return None;
+        }
+        (*hit, *move_pos) = (body, free);
+        Some(touched)
     }
     fn hit_result(&mut self) -> Option<u32> {
         (self.hits.num != 0).then_some(self.hits.nearest.att)
@@ -817,13 +905,13 @@ impl KiteWorld for Stage<'_> {
         let Some(a) = self.cast.get(me) else { return false };
         let (w, h, td) = (a.ch.width, a.ch.height, a.trans_dist);
         let f = self.char_draw(pos, w, h, set_transparency, td);
-        *transparency = f.transparency;
+        *transparency = f.game.transparency;
         if let Some(a) = self.cast.get_mut(me) {
             a.ch.pos = pos;
-            a.set_fade(f);
+            a.set_fade(f.seen);
             a.ch.blend = a.ch.affect.blend();
         }
-        f.drawn
+        f.game.drawn
     }
     fn skill_check(&mut self, scene: &Scene, ch: usize) -> i32 {
         self.skills.borrow().check(self.t, scene, ch, self.kite_act)

@@ -1,6 +1,6 @@
 [package]
 name = "piney-launcher"
-version = "0.1.16-dx.1"
+version = "0.1.18-dx.1"
 description = "piney-apples: the player's program, one portable executable holding the launcher, the builder and the game."
 edition.workspace = true
 license.workspace = true
@@ -23,6 +23,7 @@ piney-fieldui = { path = "../piney-fieldui" }
 piney-desktop.workspace = true
 piney-game = { path = "../piney-game" }
 piney-rules = { path = "../piney-rules" }
+piney-mods.workspace = true
 piney-input.workspace = true
 piney-controls.workspace = true
 # Zed's UI framework, pinned to its crates.io release, and the crate

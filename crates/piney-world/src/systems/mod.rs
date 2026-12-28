@@ -52,7 +52,7 @@ use piney_desktop::draw::layers::Layers;
 use piney_desktop::{AmbientStatics, ExeStatics, MoveTex};
 
 use crate::area::AreaCore;
-use crate::camera::{CamId, CamList};
+use crate::camera::{CamId, CamList, Sight};
 use crate::chara::pose::Play;
 use crate::draw::{self, Draw, Fogging};
 use crate::ee::{F, V4};
@@ -129,7 +129,7 @@ pub struct MapView<'a> {
     pub cams: &'a CamList,
     /// The field view's `world_screen` as the camera left it, which
     /// `waterUVModifi2` projects the water through (sysLayer's view +0xd0).
-    pub world_screen: &'a [V4; 4],
+    pub sight: Sight<'a>,
     /// The player's `pos` (`plw`): the clouds gather about it and
     /// `ccCheckCameraDeg` and `W2P` measure from it.
     pub player: V4,
@@ -200,12 +200,19 @@ pub const NO_SCREEN: [V4; 4] = [[0; 4]; 4];
 impl<'a> MapView<'a> {
     /// A view through `cams` and `world_screen`, the player at the origin.
     pub fn new(cams: &'a CamList, world_screen: &'a [V4; 4]) -> MapView<'a> {
-        MapView { cams, world_screen, player: [0; 4], puppet_show: false, odd: false, room: None }
+        let sight = Sight::new(world_screen);
+        MapView { cams, sight, player: [0; 4], puppet_show: false, odd: false, room: None }
     }
 
     /// The field's: its camera's list, ccCam and puppet show.
     pub fn of(camera: &'a crate::camera::Camera, player: V4, odd: bool) -> MapView<'a> {
-        MapView { player, odd, puppet_show: camera.puppet_show, ..MapView::new(&camera.list, &camera.world_screen) }
+        MapView {
+            sight: camera.sight(),
+            player,
+            odd,
+            puppet_show: camera.puppet_show,
+            ..MapView::new(&camera.list, &camera.world_screen)
+        }
     }
 
     /// `cameraGetPos(camID)`: the active camera's eye.
@@ -942,7 +949,7 @@ systems! {
     Anim(anim::Anim, anim::AnimDef, Some(GameClass::CcAnm)),
     /// `FIREFLY2`s about the file's markers, or roaming about the camera.
     Firefly2(fireflies::Fireflies2, fireflies::Firefly2Def, Some(GameClass::Firefly2)),
-    /// `FIREFLY`s: a field's by night or hacked, a lake room's.
+    /// `FIREFLY`s: a field's by night or corrupted, a lake room's.
     Fireflies(fireflies::Fireflies, fireflies::FirefliesDef, Some(GameClass::Firefly)),
     /// `SNOW`: a field's snowflakes, or field type 0's embers.
     Snow(snow::Snow, snow::SnowDef, Some(GameClass::Snow)),
@@ -1224,7 +1231,8 @@ mod tests {
         let Some(archive) = crate::town::tests::archive() else { return };
         let file = SceneFile::read(
             &archive,
-            crate::field::ambient::Weather { field_type: 8, b: 0, hack: 2 }.file(Volume::Inf),
+            crate::field::ambient::Weather { field_type: 8, b: 0, corruption: crate::area::Corruption::NONE }
+                .file(Volume::Inf),
         )
         .unwrap();
         let mut play = Play::new(&file, names::ANM_SFK1STO1A).unwrap();

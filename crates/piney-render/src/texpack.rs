@@ -33,5 +33,5 @@ pub fn load(file: &str, texture: u32, clut: u32) -> Option<Image> {
     let (width, height) = (u32::from_le_bytes(w.try_into().ok()?), u32::from_le_bytes(h.try_into().ok()?));
     let want = (width as usize) * (height as usize) * 4;
     let rgba = rest.get(..want)?.to_vec();
-    Some(Image { width, height, rgba })
+    Some(Image { width, height, levels: 1, rgba })
 }

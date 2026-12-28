@@ -1215,6 +1215,31 @@ impl McPart {
 }
 
 impl MagicCircle {
+    /// `ccMagicCircle::main`'s end: the circle, then its particles (a
+    /// stopped one has none), at the camera's transparency on layer 3.
+    fn draw(&mut self, cx: &mut Cx, who: usize) {
+        let pos = cx.scene.chars[who].pos;
+        let t0 = cx.world.camera_transparency(pos, 0, 0, geom::k(7000.0), geom::k(600.0));
+        let mut t = mul(t0, self.obj.set_transparency);
+        cx.out.push(Out::Layer(3));
+        cx.out.push(Out::CircleDraw { who, transparency: t });
+        for (k, p) in self.parts.iter_mut().enumerate() {
+            if p.status == 0 || !self.part_flag {
+                continue;
+            }
+            t = mul(t, p.transparency);
+            if !le(t, ONE) {
+                t = ONE;
+            }
+            if lt(t, 0) {
+                t = 0;
+            }
+            p.eff.transparency = t;
+            cx.out.push(Out::PartDraw { who, part: k, transparency: t, pat: p.eff_anm_pat });
+        }
+        cx.out.push(Out::Layer(0));
+    }
+
     /// `ccMagicCircle::setPart(kind, mat, num)` (gcmn 0x00455510): `num`
     /// particles of `kind` at `mat`, each in the first free one from
     /// `partTop`, else over `partTop` (which then moves on).
@@ -1967,10 +1992,27 @@ impl EntryCtrl {
                     };
                     if done {
                         self.delete(k, cx, c);
+                    } else {
+                        self.draw_frozen(cx, c);
                     }
                 }
                 cur = next;
             }
+        }
+    }
+
+    /// Not the game's: a closed portal or a gimmick past the 10,000 where
+    /// the game stops it, drawn as it stands at the port's draw distance.
+    fn draw_frozen(&mut self, cx: &mut Cx, who: usize) {
+        match &mut self.objs[who] {
+            Obj::Circle(mc) if mc.obj.freeze_flag && mc.obj.act_num == 0 => {
+                let pos = cx.scene.chars[who].pos;
+                if cx.world.drawn_afar(mc.obj.pl_dist) && cx.world.camera_deg(pos, 12288) {
+                    mc.draw(cx, who);
+                }
+            }
+            Obj::Gimmick(o) if o.freeze_flag => crate::gimmick::draw_frozen(cx, who, o),
+            _ => {}
         }
     }
 
@@ -2099,6 +2141,11 @@ impl EntryCtrl {
         }
         // On Japan's Vol. 1 an opening portal is left alone from afar too.
         if (mc.obj.act_num == 0 || cx.t.volume.first()) && !lt(mc.obj.pl_dist, geom::k(7000.0)) {
+            // Not the game's: the port's draw distance shows it from afar.
+            let pos = cx.scene.chars[who].pos;
+            if cx.world.drawn_afar(mc.obj.pl_dist) && cx.world.camera_deg(pos, 12288) {
+                mc.draw(cx, who);
+            }
             return false;
         }
         mc.obj.anm_flag = i32::from(cx.world.anim_forward(who, AnmSlot::Main, 256));
@@ -2110,25 +2157,7 @@ impl EntryCtrl {
         if !mc.obj.disp_sw {
             return false;
         }
-        let t0 = cx.world.camera_transparency(pos, 0, 0, geom::k(7000.0), geom::k(600.0));
-        let mut t = mul(t0, mc.obj.set_transparency);
-        cx.out.push(Out::Layer(3));
-        cx.out.push(Out::CircleDraw { who, transparency: t });
-        for (k, p) in mc.parts.iter_mut().enumerate() {
-            if p.status == 0 {
-                continue;
-            }
-            t = mul(t, p.transparency);
-            if !le(t, ONE) {
-                t = ONE;
-            }
-            if lt(t, 0) {
-                t = 0;
-            }
-            p.eff.transparency = t;
-            cx.out.push(Out::PartDraw { who, part: k, transparency: t, pat: p.eff_anm_pat });
-        }
-        cx.out.push(Out::Layer(0));
+        mc.draw(cx, who);
         false
     }
 }
@@ -2526,14 +2555,15 @@ pub fn story_circle_w(volume: Volume, reg: &Register, item_box_w: F) -> F {
         return 0;
     }
     // `@1781`'s second word (INF main 0x003781b0, MUT 0x0038b150, Japan's
-    // Vol. 1 0x00359300, Vol. 2 0x00375298, Vol. 3 0x00392ab8: `{13, the CCS
-    // name buffer}`).
+    // Vol. 1 0x00359300, Vol. 2 0x00375298, Vol. 3 0x00392ab8, Vol. 4
+    // 0x003a8a38: `{13, the CCS name buffer}`).
     match volume {
         Volume::Inf => 0x006a_7b78,
         Volume::Mut => 0x006d_d8c0,
         Volume::InfJp => 0x0062_b280,
         Volume::MutJp => 0x0066_90c8,
         Volume::OutJp => 0x006c_c988,
+        Volume::QuaJp => 0x006f_67f0,
         _ => 0,
     }
 }

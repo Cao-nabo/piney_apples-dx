@@ -35,7 +35,7 @@ pub struct SessionState {
     pub(super) settings_stage: u8,
     pub(super) pause_flag: bool,
     pub(super) pause: Option<piney_demo::pause::Pause>,
-    pub(super) game_fade: piney_demo::fade::ScFade,
+    pub(super) game_fade: piney_desktop::draw::fade::ScFade,
     pub(super) last_shown: Option<Frame>,
 }
 
@@ -69,7 +69,7 @@ pub struct SessionView<'a> {
     pub(super) settings_stage: u8,
     pub(super) pause_flag: bool,
     pub(super) pause: &'a Option<piney_demo::pause::Pause>,
-    pub(super) game_fade: &'a piney_demo::fade::ScFade,
+    pub(super) game_fade: &'a piney_desktop::draw::fade::ScFade,
     pub(super) last_shown: &'a Option<Frame>,
 }
 
@@ -102,7 +102,7 @@ impl SessionView<'_> {
             settings_stage: self.settings_stage,
             pause_flag: self.pause_flag,
             pause: self.pause.clone(),
-            game_fade: self.game_fade.clone(),
+            game_fade: *self.game_fade,
             last_shown: self.last_shown.clone(),
         }
     }
@@ -277,10 +277,8 @@ impl Session {
             god,
             codex: _,
             hud: _,
+            wide: _,
             rules: _,
-            hold_to_attack: _,
-            portal_clear_bonus_pct: _,
-            bench_exp_pct: _,
             invert_camera_y: _,
             invert_eye_view_y: _,
             looks: _,
