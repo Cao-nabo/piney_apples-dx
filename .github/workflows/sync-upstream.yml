@@ -1,10 +1,18 @@
 name: Sync with upstream (Toyz/piney_apples)
 
-# Opens (or updates) a pull request bringing upstream's latest commits into
-# dx. Never pushes directly to dx or main — review and merge the PR
-# yourself. If upstream's changes conflict with ours, the merge step fails
-# and no PR is created/updated for that run; resolve it once by hand (fetch
-# upstream, merge upstream/main into dx locally, fix conflicts, push).
+# Opens (or updates) a pull request bringing upstream's commits into dx, up
+# to the commit pinned in .github/upstream-sync-point.txt — not whatever
+# upstream/main happens to be at run time. This is deliberate: a commit can
+# land on upstream's main before it's actually safe for us (see the
+# Infection data bug from Dec 2026, commits 143ab314/546fe7e9, which this
+# pin is holding us back from), so the pin is how we hold a sync at a
+# vetted point until a fix lands upstream. To bring in more, bump the pin
+# to a newer upstream commit by hand once you've checked it's safe; this
+# workflow then proposes the rest on its next run.
+# Never pushes directly to dx or main — review and merge the PR yourself.
+# If upstream's changes conflict with ours, the merge step fails and no PR
+# is created/updated for that run; resolve it once by hand (fetch upstream,
+# merge the pinned commit into dx locally, fix conflicts, push).
 
 on:
   schedule:
@@ -34,10 +42,14 @@ jobs:
           git remote add upstream https://github.com/Toyz/piney_apples.git
           git fetch upstream
 
+      - name: Read the sync point
+        id: pin
+        run: echo "sha=$(cat .github/upstream-sync-point.txt | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+
       - name: Anything new to bring in?
         id: check
         run: |
-          if git merge-base --is-ancestor upstream/main HEAD; then
+          if git merge-base --is-ancestor ${{ steps.pin.outputs.sha }} HEAD; then
             echo "up_to_date=true" >> "$GITHUB_OUTPUT"
           else
             echo "up_to_date=false" >> "$GITHUB_OUTPUT"
@@ -47,7 +59,7 @@ jobs:
         if: steps.check.outputs.up_to_date == 'false'
         run: |
           git checkout -B sync/upstream
-          git merge upstream/main --no-edit
+          git merge ${{ steps.pin.outputs.sha }} --no-edit
           git push origin sync/upstream --force
 
       - name: Open or update the pull request
@@ -59,7 +71,7 @@ jobs:
           if [ "$count" = "0" ]; then
             gh pr create --base dx --head sync/upstream \
               --title "Sync upstream changes into dx" \
-              --body "Automated: brings in Toyz/piney_apples's latest commits. Review the diff and merge if it looks right. (If this workflow failed instead of reaching this step, the merge hit a conflict — resolve it locally: fetch upstream, merge upstream/main into dx, fix conflicts, push.)"
+              --body "Automated: brings in Toyz/piney_apples's commits up to the pin in .github/upstream-sync-point.txt (${{ steps.pin.outputs.sha }}). Review the diff and merge if it looks right. (If this workflow failed instead of reaching this step, the merge hit a conflict — resolve it locally: fetch upstream, merge the pinned commit into dx, fix conflicts, push.)"
           else
             echo "PR already open; the push above updated it."
           fi
